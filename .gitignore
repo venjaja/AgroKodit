@@ -1,0 +1,27 @@
+# Entornos y credenciales (NUNCA subir a GitHub)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python / Virtualenv
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+env/
+
+# Django
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+media/
+*.log
+
+# IDEs / Sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

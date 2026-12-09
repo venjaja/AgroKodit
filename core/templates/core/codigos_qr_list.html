@@ -1,0 +1,345 @@
+{% extends 'core/base.html' %}
+{% block title %}Códigos QR · RRHH - AgroKODIT{% endblock %}
+
+{% block extra_css %}
+<style>
+.ak-qr-card {
+    height: 100%;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.ak-qr-card.selected {
+    border-color: var(--tblr-primary) !important;
+    box-shadow: 0 0 0 2px rgba(23, 89, 47, 0.18);
+}
+.ak-qr-box {
+    width: 152px;
+    height: 152px;
+    background: #FFFFFF;
+    border: 1px solid var(--tblr-border-color);
+    border-radius: 10px;
+    padding: 6px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.ak-qr-box svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+.ak-qr-code-pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.02em;
+    background: var(--tblr-bg-subtle);
+    border: 1px solid var(--tblr-border-color);
+    border-radius: 6px;
+    padding: 0.2rem 0.5rem;
+    color: var(--tblr-text-main);
+}
+.ak-qr-json-box {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.7rem;
+    background: var(--tblr-bg-subtle);
+    border: 1px solid var(--tblr-border-color);
+    border-radius: 6px;
+    padding: 0.5rem;
+    word-break: break-all;
+    max-height: 110px;
+    overflow-y: auto;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">RRHH · Credenciales de Cosecha (1 escaneo = 1 capacho de 4,5 kg)</div>
+        <h2 class="page-title">Códigos QR de Trabajadores y Contratistas</h2>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <form method="POST" action="{% url 'generar_todos_qr' %}" class="d-inline">
+            {% csrf_token %}
+            <input type="hidden" name="modo" value="faltantes">
+            <button type="submit" class="btn btn-white">
+                <i class="ti ti-sparkles"></i>
+                {% if total_pendientes > 0 %}Generar {{ total_pendientes }} QR faltantes{% else %}Verificar QR faltantes{% endif %}
+            </button>
+        </form>
+        <a
+            href="{% url 'imprimir_qr_lote' %}?contratista={{ contratista_seleccionado }}&rol={{ filtro_rol }}"
+            class="btn btn-primary"
+            target="_blank"
+        >
+            <i class="ti ti-printer"></i> Imprimir Vista Actual ({{ personas|length }})
+        </a>
+    </div>
+</div>
+
+<!-- Resumen KPI -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body py-3 d-flex align-items-center gap-3">
+                <span class="ak-stat-icon soft"><i class="ti ti-users"></i></span>
+                <div>
+                    <div class="subheader">Nómina Cosecha</div>
+                    <div class="fw-bold fs-4">{{ total_nomina }} <span class="text-muted small fw-normal">personas</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body py-3 d-flex align-items-center gap-3">
+                <span class="ak-stat-icon soft"><i class="ti ti-qrcode"></i></span>
+                <div>
+                    <div class="subheader">QR Almacenados</div>
+                    <div class="fw-bold fs-4" style="color: var(--tblr-primary);">{{ total_con_qr }} <span class="text-muted small fw-normal">listos para imprimir</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body py-3 d-flex align-items-center gap-3">
+                <span class="ak-stat-icon soft"><i class="ti ti-clock"></i></span>
+                <div>
+                    <div class="subheader">Pendientes de Generar</div>
+                    <div class="fw-bold fs-4">{{ total_pendientes }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Filtros por contratista / rol + búsqueda -->
+<div class="ak-filter-bar mb-3 flex-wrap gap-2">
+    <div class="ak-pill-group flex-wrap">
+        <a href="{% url 'lista_codigos_qr' %}" class="ak-pill-btn {% if not contratista_seleccionado and not filtro_rol %}active{% endif %}">
+            Todos
+        </a>
+        <a href="{% url 'lista_codigos_qr' %}?rol=CONTRATISTA" class="ak-pill-btn {% if filtro_rol == 'CONTRATISTA' %}active{% endif %}">
+            Solo Contratistas
+        </a>
+        {% for c in contratistas %}
+        <a href="{% url 'lista_codigos_qr' %}?contratista={{ c.id }}" class="ak-pill-btn {% if contratista_seleccionado == c.id|stringformat:'s' %}active{% endif %}">
+            {{ c.get_full_name|default:c.rut }}
+            <span class="ak-pill-count">{{ c.num_trabajadores }}</span>
+        </a>
+        {% endfor %}
+        <a href="{% url 'lista_codigos_qr' %}?contratista=sin_contratista" class="ak-pill-btn {% if contratista_seleccionado == 'sin_contratista' %}active{% endif %}">
+            Directos
+        </a>
+    </div>
+
+    <div style="min-width: 240px; max-width: 320px; width: 100%;">
+        <div class="input-group input-group-sm">
+            <span class="input-group-text" style="background-color: var(--tblr-input-bg); border-color: var(--tblr-border-strong); color: var(--tblr-text-muted);">
+                <i class="ti ti-search"></i>
+            </span>
+            <input type="text" id="qrSearchInput" class="form-control" placeholder="Buscar nombre, RUT o código QR...">
+        </div>
+    </div>
+</div>
+
+<!-- Barra de selección múltiple para impresión por lote -->
+<form method="GET" action="{% url 'imprimir_qr_lote' %}" target="_blank" id="formImprimirSeleccion">
+    <div class="card mb-3">
+        <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="form-check m-0 d-flex align-items-center gap-2">
+                <input class="form-check-input" type="checkbox" id="checkSeleccionarTodosQR">
+                <label class="form-check-label small fw-medium" for="checkSeleccionarTodosQR">
+                    Seleccionar todos los visibles (<span id="contadorSeleccionQR">0</span> seleccionados)
+                </label>
+            </div>
+            <button type="submit" class="btn btn-accent btn-sm" id="btnImprimirSeleccion" disabled>
+                <i class="ti ti-printer"></i> Imprimir Seleccionados
+            </button>
+        </div>
+    </div>
+
+    <!-- Grilla de Tarjetas QR -->
+    <div class="row g-3">
+        {% for p in personas %}
+        <div class="col-sm-6 col-lg-4 col-xl-3" data-qr-card>
+            <div class="card ak-qr-card">
+                <div class="card-header py-2 px-3">
+                    <div class="form-check m-0 d-flex align-items-center gap-2 min-w-0">
+                        <input
+                            class="form-check-input js-qr-select"
+                            type="checkbox"
+                            name="ids"
+                            value="{{ p.pk }}"
+                            id="qr_sel_{{ p.pk }}"
+                        >
+                        <label class="form-check-label small fw-semibold text-truncate" for="qr_sel_{{ p.pk }}">
+                            {{ p.get_full_name|default:p.rut }}
+                        </label>
+                    </div>
+                    {% if p.rol == 'CONTRATISTA' %}
+                        <span class="badge badge-lt-orange flex-shrink-0">Contratista</span>
+                    {% else %}
+                        <span class="badge badge-lt-green flex-shrink-0">Trabajador</span>
+                    {% endif %}
+                </div>
+
+                <div class="card-body d-flex flex-column gap-2 text-center">
+                    <div class="small text-muted">
+                        RUT: <strong class="text-body">{{ p.rut }}</strong>
+                        {% if p.contratista %}
+                            <div class="text-truncate mt-1">
+                                <i class="ti ti-users-group me-1"></i>{{ p.contratista.get_full_name|default:p.contratista.rut }}
+                            </div>
+                        {% elif p.rol == 'CONTRATISTA' %}
+                            <div class="mt-1"><i class="ti ti-briefcase me-1"></i>Contratista titular</div>
+                        {% else %}
+                            <div class="mt-1"><i class="ti ti-user me-1"></i>Trabajador directo</div>
+                        {% endif %}
+                    </div>
+
+                    {% if p.codigo_qr %}
+                        <div class="ak-qr-box my-1">
+                            {{ p.codigo_qr.svg_qr|safe }}
+                        </div>
+                        <div>
+                            <span class="ak-qr-code-pill">{{ p.codigo_qr.codigo }}</span>
+                        </div>
+                        <div class="text-muted" style="font-size: 0.7rem;">
+                            Almacenado · {{ p.codigo_qr.fecha_actualizacion|date:"d/m/Y H:i" }}
+                        </div>
+
+                        <div class="collapse text-start mt-1" id="json_{{ p.pk }}">
+                            <div class="ak-qr-json-box">{{ p.codigo_qr.payload_json }}</div>
+                        </div>
+
+                        <div class="mt-auto pt-2 border-top d-flex flex-wrap justify-content-center gap-1" style="border-color: var(--tblr-border-color) !important;">
+                            <a href="{% url 'imprimir_qr_usuario' p.pk %}" target="_blank" class="btn btn-primary btn-sm">
+                                <i class="ti ti-printer"></i> Imprimir
+                            </a>
+                            <a href="{% url 'descargar_qr_svg' p.pk %}" class="btn btn-white btn-sm" title="Descargar SVG">
+                                <i class="ti ti-download"></i>
+                            </a>
+                            <button type="button" class="btn btn-white btn-sm" data-bs-toggle="collapse" data-bs-target="#json_{{ p.pk }}" title="Ver datos codificados (JSON)">
+                                <i class="ti ti-code"></i>
+                            </button>
+                            <button
+                                type="button"
+                                class="btn btn-white btn-sm js-regenerar-qr"
+                                data-url="{% url 'generar_qr_usuario' p.pk %}"
+                                title="Regenerar con nuevo código único"
+                            >
+                                <i class="ti ti-refresh"></i>
+                            </button>
+                        </div>
+                    {% else %}
+                        <div class="ak-qr-box my-1 text-muted flex-column gap-1">
+                            <i class="ti ti-qrcode-off fs-1"></i>
+                            <span class="small">Sin QR generado</span>
+                        </div>
+                        <div class="mt-auto pt-2 border-top" style="border-color: var(--tblr-border-color) !important;">
+                            <button
+                                type="button"
+                                class="btn btn-primary btn-sm w-100 js-generar-qr"
+                                data-url="{% url 'generar_qr_usuario' p.pk %}"
+                            >
+                                <i class="ti ti-sparkles"></i> Generar y Almacenar QR
+                            </button>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% empty %}
+        <div class="col-12">
+            <div class="card">
+                <div class="card-body text-center text-muted py-5">
+                    No hay trabajadores ni contratistas que coincidan con el filtro seleccionado.
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</form>
+
+<!-- Formulario oculto para generar / regenerar QR individual (evita formularios anidados) -->
+<form method="POST" id="formAccionIndividualQR" style="display: none;">
+    {% csrf_token %}
+    <input type="hidden" name="regenerar" id="inputRegenerarQR" value="0">
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.getElementById('qrSearchInput');
+    const cards = Array.from(document.querySelectorAll('[data-qr-card]'));
+    const checkTodos = document.getElementById('checkSeleccionarTodosQR');
+    const contador = document.getElementById('contadorSeleccionQR');
+    const btnImprimirSel = document.getElementById('btnImprimirSeleccion');
+
+    function actualizarSeleccion() {
+        const checks = Array.from(document.querySelectorAll('.js-qr-select'));
+        let seleccionados = 0;
+        checks.forEach(function(ch) {
+            const cardEl = ch.closest('.ak-qr-card');
+            if (cardEl) cardEl.classList.toggle('selected', ch.checked);
+            if (ch.checked) seleccionados += 1;
+        });
+        if (contador) contador.textContent = seleccionados;
+        if (btnImprimirSel) btnImprimirSel.disabled = seleccionados === 0;
+    }
+
+    document.querySelectorAll('.js-qr-select').forEach(function(ch) {
+        ch.addEventListener('change', actualizarSeleccion);
+    });
+
+    if (checkTodos) {
+        checkTodos.addEventListener('change', function() {
+            cards.forEach(function(col) {
+                if (col.style.display !== 'none') {
+                    const ch = col.querySelector('.js-qr-select');
+                    if (ch) ch.checked = checkTodos.checked;
+                }
+            });
+            actualizarSeleccion();
+        });
+    }
+
+    if (searchInput) {
+        searchInput.addEventListener('input', function() {
+            const term = searchInput.value.trim().toLowerCase();
+            cards.forEach(function(col) {
+                const match = !term || col.textContent.toLowerCase().includes(term);
+                col.style.display = match ? '' : 'none';
+            });
+        });
+    }
+
+    const formAccion = document.getElementById('formAccionIndividualQR');
+    const inputRegen = document.getElementById('inputRegenerarQR');
+
+    document.querySelectorAll('.js-generar-qr').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            formAccion.action = btn.getAttribute('data-url');
+            inputRegen.value = '0';
+            formAccion.submit();
+        });
+    });
+
+    document.querySelectorAll('.js-regenerar-qr').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            if (!confirm('¿Regenerar el código QR con un nuevo identificador único? La credencial impresa anterior quedará reemplazada.')) {
+                return;
+            }
+            formAccion.action = btn.getAttribute('data-url');
+            inputRegen.value = '1';
+            formAccion.submit();
+        });
+    });
+
+    actualizarSeleccion();
+});
+</script>
+{% endblock %}

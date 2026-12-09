@@ -1,0 +1,63 @@
+{% extends 'core/base.html' %}
+{% block title %}Jornadas - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">Cosecha</div>
+        <h2 class="page-title">Jornadas de Trabajo</h2>
+    </div>
+    <a href="{% url 'crear_jornada' %}" class="btn btn-primary">
+        <i class="ti ti-player-play"></i> Iniciar Nueva Jornada
+    </a>
+</div>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Cuadrilla</th>
+                    <th>Temporada</th>
+                    <th>Cuartel</th>
+                    <th>Estado</th>
+                    <th class="text-end">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for j in jornadas %}
+                <tr>
+                    <td class="fw-medium">{{ j.fecha }}</td>
+                    <td>{{ j.cuadrilla.nombre }}</td>
+                    <td class="text-muted">{{ j.temporada.nombre }}</td>
+                    <td>{{ j.cuartel.nombre|default:"—" }}</td>
+                    <td>
+                        {% if j.estado == 'PENDIENTE' %}<span class="badge badge-lt-yellow">Por iniciar</span>
+                        {% elif j.estado == 'INICIADA' %}<span class="badge badge-lt-green">Iniciada</span>
+                        {% else %}<span class="badge badge-lt-gray">Terminada</span>{% endif %}
+                    </td>
+                    <td class="text-end text-nowrap">
+                        {% if j.estado == 'PENDIENTE' %}
+                            <a href="{% url 'iniciar_jornada_asistencia' j.pk %}" class="btn btn-primary btn-sm">
+                                <i class="ti ti-player-play"></i> Confirmar Inicio
+                            </a>
+                        {% elif j.estado == 'INICIADA' %}
+                            <a href="{% url 'editar_jornada_asistencia' j.pk %}" class="btn btn-white btn-sm">
+                                <i class="ti ti-user-check"></i> Asistencia / Atrasos
+                            </a>
+                            <a href="{% url 'terminar_jornada_asistencia' j.pk %}" class="btn btn-accent btn-sm">
+                                <i class="ti ti-flag-check"></i> Terminar Jornada
+                            </a>
+                        {% endif %}
+                        <a href="{% url 'detalle_jornada' j.pk %}" class="btn btn-white btn-sm">Ver Detalle</a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="text-center text-muted py-4">No hay jornadas registradas.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

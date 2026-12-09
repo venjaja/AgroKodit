@@ -1,0 +1,50 @@
+{% extends 'core/base.html' %}
+{% block title %}{% if editando %}Editar Empleado{% else %}Nuevo Empleado{% endif %} - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="page-pretitle">RRHH · Empleados</div>
+    <h2 class="page-title">{% if editando %}Editar Empleado: {{ empleado.rut }}{% else %}Nuevo Empleado{% endif %}</h2>
+</div>
+
+<div class="card" style="max-width: 760px;">
+    <div class="card-body">
+        <div class="alert ak-alert py-2 px-3 small mb-3 d-flex align-items-center gap-2">
+            <i class="ti ti-lock" style="color: var(--tblr-primary);"></i>
+            <span>Los empleados ingresan con su <strong>RUT</strong> y <strong>contraseña</strong>. Al asignar o restablecer una contraseña, el sistema le pedirá al empleado cambiarla por una clave personal al iniciar sesión.</span>
+        </div>
+
+        {% if form.non_field_errors %}
+            <div class="alert alert-danger p-2 px-3 small mb-3" role="alert">
+                {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+            </div>
+        {% endif %}
+
+        <form method="POST">
+            {% csrf_token %}
+            <div class="row g-3">
+                {% for field in form %}
+                    <div class="{% if field.name == 'rol' or field.name == 'nueva_password' %}col-md-12{% else %}col-md-6{% endif %}">
+                        <label for="{{ field.id_for_label }}" class="form-label">
+                            {{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}
+                        </label>
+                        {{ field }}
+                        {% if field.help_text %}
+                            <div class="form-text small text-muted">{{ field.help_text }}</div>
+                        {% endif %}
+                        {% if field.errors %}
+                            <div class="text-danger small mt-1">
+                                {% for error in field.errors %}<div>{{ error }}</div>{% endfor %}
+                            </div>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            </div>
+            <div class="mt-4 pt-3 border-top d-flex justify-content-end gap-2" style="border-color: var(--tblr-border-color) !important;">
+                <a href="{% url 'lista_empleados' %}" class="btn btn-white">Cancelar</a>
+                <button type="submit" class="btn btn-primary">{% if editando %}Guardar Cambios{% else %}Crear Empleado{% endif %}</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

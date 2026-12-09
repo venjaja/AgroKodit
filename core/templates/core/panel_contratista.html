@@ -1,0 +1,105 @@
+{% extends 'core/base.html' %}
+{% block title %}Panel Contratista - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2">
+    <div>
+        <div class="page-pretitle">Consulta Contratista · Solo Lectura</div>
+        <h2 class="page-title">Mi Equipo y Producción</h2>
+    </div>
+    <span class="badge badge-lt-orange px-3 py-2">Modo solo consulta</span>
+</div>
+
+{% if temporada_activa %}
+<div class="alert ak-alert mb-3">
+    <strong>Temporada activa:</strong> {{ temporada_activa.nombre }} ({{ temporada_activa.fecha_inicio }} al {{ temporada_activa.fecha_fin }})
+    {% if mi_contrato %}
+        &middot; <strong>Contrato:</strong> {{ mi_contrato.get_tipo_contrato_display }} ({{ mi_contrato.get_estado_display }})
+    {% endif %}
+</div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card"><div class="card-body py-3"><div class="subheader">Mis Trabajadores</div><div class="kpi-value mt-1">{{ total_trabajadores }}</div></div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card"><div class="card-body py-3"><div class="subheader">Capachos del Equipo</div><div class="kpi-value mt-1" style="color: var(--tblr-primary);">{{ produccion_resumen.total_capachos|default:"0" }}</div></div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card"><div class="card-body py-3"><div class="subheader">Kilos del Equipo</div><div class="kpi-value mt-1">{{ produccion_resumen.total_kilos|default:"0" }} kg</div></div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card"><div class="card-body py-3"><div class="subheader">Peso por Capacho</div><div class="kpi-value mt-1">4,5 kg</div></div></div>
+    </div>
+</div>
+
+<!-- Trabajadores a cargo -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h3 class="card-title">Trabajadores Vinculados a mi Cargo</h3>
+        <span class="badge badge-lt-green">{{ total_trabajadores }} trabajadores</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>RUT</th>
+                    <th>Nombre completo</th>
+                    <th>Teléfono</th>
+                    <th>Estado</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in mis_trabajadores %}
+                <tr>
+                    <td class="fw-semibold">{{ t.rut }}</td>
+                    <td class="fw-medium">{{ t.get_full_name|default:t.rut }}</td>
+                    <td class="text-muted">{{ t.telefono|default:"—" }}</td>
+                    <td><span class="badge badge-lt-green">Activo</span></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="4" class="text-center text-muted py-4">No tienes trabajadores vinculados actualmente.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Jornadas recientes del equipo -->
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">Jornadas Recientes del Equipo (Solo consulta)</h3>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Cuadrilla</th>
+                    <th>Temporada</th>
+                    <th>Cuartel</th>
+                    <th>Estado</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for j in jornadas_recientes %}
+                <tr>
+                    <td class="fw-medium">{{ j.fecha }}</td>
+                    <td>{{ j.cuadrilla.nombre }}</td>
+                    <td class="text-muted">{{ j.temporada.nombre }}</td>
+                    <td>{{ j.cuartel.nombre|default:"—" }}</td>
+                    <td>
+                        {% if j.estado == 'PENDIENTE' %}<span class="badge badge-lt-yellow">Por iniciar</span>
+                        {% elif j.estado == 'INICIADA' %}<span class="badge badge-lt-green">Iniciada</span>
+                        {% else %}<span class="badge badge-lt-gray">Terminada</span>{% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-center text-muted py-4">No hay jornadas registradas para tu equipo.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

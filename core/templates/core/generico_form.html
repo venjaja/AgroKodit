@@ -1,0 +1,46 @@
+{% extends 'core/base.html' %}
+{% block title %}{{ titulo }} - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="page-pretitle">Formulario</div>
+    <h2 class="page-title">{{ titulo }}</h2>
+</div>
+
+<div class="card" style="max-width: 700px;">
+    <div class="card-body">
+        {% if form.non_field_errors %}
+        <div class="alert alert-danger p-2 px-3 small mb-3">
+            {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+        </div>
+        {% endif %}
+        <form method="POST">
+            {% csrf_token %}
+            {% for field in form %}
+            <div class="mb-3">
+                {% if field.field.widget.input_type == 'checkbox' %}
+                <div class="form-check">
+                    {{ field }}
+                    <label for="{{ field.id_for_label }}" class="form-check-label fw-medium">
+                        {{ field.label }}
+                    </label>
+                </div>
+                {% else %}
+                <label for="{{ field.id_for_label }}" class="form-label">
+                    {{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}
+                </label>
+                {{ field }}
+                {% endif %}
+                {% if field.help_text %}<div class="form-text small text-muted">{{ field.help_text }}</div>{% endif %}
+                {% if field.errors %}<div class="text-danger small mt-1">{% for e in field.errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
+            </div>
+            {% endfor %}
+            <div class="mt-4 pt-3 border-top d-flex justify-content-end gap-2" style="border-color: var(--tblr-border-color) !important;">
+                {% if url_cancelar_pk %}<a href="{% url url_cancelar_pk.0 url_cancelar_pk.1 %}" class="btn btn-white">Cancelar</a>
+                {% elif url_cancelar %}<a href="{% url url_cancelar %}" class="btn btn-white">Cancelar</a>{% endif %}
+                <button type="submit" class="btn btn-primary">Guardar</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

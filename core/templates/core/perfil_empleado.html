@@ -1,0 +1,212 @@
+{% extends 'core/base.html' %}
+{% block title %}Mi Perfil - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">Cuenta de Empleado</div>
+        <h2 class="page-title">Mi Perfil y Seguridad</h2>
+    </div>
+    <div>
+        {% if user.debe_cambiar_password %}
+            <span class="badge badge-lt-orange px-3 py-2">
+                <i class="ti ti-alert-triangle me-1"></i> Cambio de contraseña pendiente
+            </span>
+        {% else %}
+            <span class="badge badge-lt-green px-3 py-2">
+                <i class="ti ti-shield-check me-1"></i> Contraseña personalizada activa
+            </span>
+        {% endif %}
+    </div>
+</div>
+
+<div class="row g-3">
+    <!-- Columna izquierda: Resumen del empleado y contrato -->
+    <div class="col-lg-4">
+        <div class="card mb-3">
+            <div class="card-body text-center py-4">
+                <div class="ak-avatar mx-auto mb-3" style="width: 68px; height: 68px; font-size: 1.5rem;">
+                    {{ user.first_name|default:user.rut|slice:":1" }}{{ user.last_name|slice:":1" }}
+                </div>
+                <h3 class="h5 fw-bold mb-1">{{ user.get_full_name|default:user.rut }}</h3>
+                <div class="text-muted small mb-2">RUT: <strong>{{ user.rut }}</strong></div>
+                <span class="badge badge-lt-green px-3 py-2">{{ user.get_rol_display }}</span>
+
+                <hr class="my-3" style="border-color: var(--tblr-border-color);">
+
+                <div class="text-start small d-flex flex-column gap-2">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <span class="text-muted"><i class="ti ti-mail me-1"></i> Correo</span>
+                        <span class="fw-medium text-truncate ms-2">{{ user.email|default:"—" }}</span>
+                    </div>
+                    <div class="d-flex align-items-center justify-content-between">
+                        <span class="text-muted"><i class="ti ti-phone me-1"></i> Teléfono</span>
+                        <span class="fw-medium">{{ user.telefono|default:"—" }}</span>
+                    </div>
+                    <div class="d-flex align-items-center justify-content-between">
+                        <span class="text-muted"><i class="ti ti-calendar me-1"></i> Ingreso al sistema</span>
+                        <span class="fw-medium">{{ user.date_joined|date:"d/m/Y" }}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title"><i class="ti ti-file-text me-1"></i> Mi Contrato</h3>
+            </div>
+            <div class="card-body small">
+                {% if contrato_vigente %}
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="text-muted">Tipo</span>
+                        <span class="fw-semibold">{{ contrato_vigente.get_tipo_contrato_display }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="text-muted">Estado</span>
+                        {% if contrato_vigente.estado == 'VIGENTE' %}
+                            <span class="badge badge-lt-green">Vigente</span>
+                        {% else %}
+                            <span class="badge badge-lt-gray">{{ contrato_vigente.get_estado_display }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="text-muted">Fecha inicio</span>
+                        <span>{{ contrato_vigente.fecha_inicio|date:"d/m/Y" }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="text-muted">Fecha término</span>
+                        <span>{% if contrato_vigente.fecha_termino %}{{ contrato_vigente.fecha_termino|date:"d/m/Y" }}{% else %}Indefinido{% endif %}</span>
+                    </div>
+                {% else %}
+                    <p class="text-muted mb-0">Sin contrato registrado aún.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Columna derecha: Edición de información personal + Cambio de contraseña -->
+    <div class="col-lg-8 d-flex flex-column gap-3">
+        <!-- Tarjeta 1: Información personal -->
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title"><i class="ti ti-user-edit me-1"></i> Información Personal</h3>
+                <span class="text-muted small">RUT y Rol son administrados por RRHH</span>
+            </div>
+            <div class="card-body">
+                <form method="POST">
+                    {% csrf_token %}
+                    <input type="hidden" name="accion" value="datos">
+
+                    {% if perfil_form.non_field_errors %}
+                    <div class="alert alert-danger py-2 px-3 small mb-3">
+                        {% for err in perfil_form.non_field_errors %}<div>{{ err }}</div>{% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">RUT</label>
+                            <input type="text" class="form-control" value="{{ user.rut }}" disabled readonly>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Rol asignado</label>
+                            <input type="text" class="form-control" value="{{ user.get_rol_display }}" disabled readonly>
+                        </div>
+
+                        {% for field in perfil_form %}
+                        <div class="col-md-6">
+                            <label for="{{ field.id_for_label }}" class="form-label">
+                                {{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}
+                            </label>
+                            {{ field }}
+                            {% if field.errors %}
+                                <div class="text-danger small mt-1">
+                                    {% for err in field.errors %}<div>{{ err }}</div>{% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="mt-4 pt-3 border-top d-flex justify-content-end" style="border-color: var(--tblr-border-color) !important;">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="ti ti-device-floppy"></i> Guardar Información Personal
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Tarjeta 2: Seguridad y cambio de contraseña -->
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title"><i class="ti ti-lock me-1"></i> Seguridad y Contraseña</h3>
+                <span class="text-muted small">Usa una contraseña personal y única</span>
+            </div>
+            <div class="card-body">
+                <form method="POST">
+                    {% csrf_token %}
+                    <input type="hidden" name="accion" value="password">
+
+                    {% if password_form.non_field_errors %}
+                    <div class="alert alert-danger py-2 px-3 small mb-3">
+                        {% for err in password_form.non_field_errors %}<div>{{ err }}</div>{% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <div class="row g-3">
+                        {% for field in password_form %}
+                        <div class="{% if field.name == 'password_actual' %}col-12{% else %}col-md-6{% endif %}">
+                            <label for="{{ field.id_for_label }}" class="form-label">
+                                {{ field.label }} <span class="text-danger">*</span>
+                            </label>
+                            <div class="input-group">
+                                {{ field }}
+                                <button type="button" class="btn btn-white js-toggle-pwd" data-target="{{ field.id_for_label }}" title="Mostrar u ocultar contraseña" aria-label="Mostrar contraseña">
+                                    <i class="ti ti-eye"></i>
+                                </button>
+                            </div>
+                            {% if field.help_text %}
+                                <div class="form-text small text-muted">{{ field.help_text }}</div>
+                            {% endif %}
+                            {% if field.errors %}
+                                <div class="text-danger small mt-1">
+                                    {% for err in field.errors %}<div>{{ err }}</div>{% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+
+                    <div class="mt-4 pt-3 border-top d-flex justify-content-end" style="border-color: var(--tblr-border-color) !important;">
+                        <button type="submit" class="btn btn-accent">
+                            <i class="ti ti-key"></i> Actualizar Contraseña
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    document.querySelectorAll('.js-toggle-pwd').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            const input = document.getElementById(btn.getAttribute('data-target'));
+            if (!input) return;
+            const icon = btn.querySelector('i');
+            if (input.type === 'password') {
+                input.type = 'text';
+                if (icon) icon.className = 'ti ti-eye-off';
+            } else {
+                input.type = 'password';
+                if (icon) icon.className = 'ti ti-eye';
+            }
+        });
+    });
+});
+</script>
+{% endblock %}

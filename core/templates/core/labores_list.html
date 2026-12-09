@@ -1,0 +1,235 @@
+{% extends 'core/base.html' %}
+{% load static %}
+{% block title %}Labores - AgroKODIT{% endblock %}
+
+{% block content %}
+<!-- Page Header estilo Campo -->
+<div class="page-header d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">Cosecha · Asignación de Responsables</div>
+        <h2 class="page-title">Gestión de Labores</h2>
+    </div>
+    <a href="{% url 'crear_labor' %}" class="btn btn-primary">
+        <i class="ti ti-plus"></i> Nueva Labor
+    </a>
+</div>
+
+<!-- Tarjetas Resumen compactas (estilo Campo) -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body d-flex align-items-center gap-3 py-3">
+                <span class="ak-stat-icon soft">
+                    <img src="{% static 'core/img/iconos/svg/labores.svg' %}" alt="Labores">
+                </span>
+                <div>
+                    <div class="subheader">Labores Registradas</div>
+                    <div class="d-flex align-items-baseline gap-2">
+                        <span class="fw-bold fs-4">{{ labores|length }}</span>
+                        <span class="text-muted small">disponibles para asignar</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body d-flex align-items-center gap-3 py-3">
+                <span class="ak-stat-icon soft">
+                    <img src="{% static 'core/img/iconos/svg/usuarios_roles.svg' %}" alt="Empleados">
+                </span>
+                <div>
+                    <div class="subheader">Asignaciones Activas</div>
+                    <div class="d-flex align-items-baseline gap-2">
+                        <span class="fw-bold fs-4">{{ total_asignaciones }}</span>
+                        <span class="text-muted small">de {{ empleados|length }} empleados de campo</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body d-flex align-items-center gap-3 py-3">
+                <span class="ak-stat-icon soft">
+                    <img src="{% static 'core/img/iconos/svg/cuartel.svg' %}" alt="Cuarteles">
+                </span>
+                <div>
+                    <div class="subheader">Cuarteles Disponibles</div>
+                    <div class="d-flex align-items-baseline gap-2">
+                        <span class="fw-bold fs-4">{{ cuarteles|length }}</span>
+                        <span class="text-muted small">asignables a cualquier labor</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Barra de búsqueda -->
+<div class="ak-filter-bar justify-content-end">
+    <div style="min-width: 260px; max-width: 340px; width: 100%;">
+        <div class="input-group input-group-sm">
+            <span class="input-group-text" style="background-color: var(--tblr-input-bg); border-color: var(--tblr-border-strong); color: var(--tblr-text-muted);">
+                <i class="ti ti-search"></i>
+            </span>
+            <input type="text" id="laborSearchInput" class="form-control" placeholder="Buscar labor, empleado o cuartel...">
+        </div>
+    </div>
+</div>
+
+<!-- Grid de Cards de Labores (compactas, todas eliminables y con selector de cuartel) -->
+<div class="row g-3">
+    {% for labor in labores %}
+    <div class="col-md-6 col-xl-4" data-labor-card data-labor-kind="todas">
+        <div class="card ak-labor-card">
+            <div class="card-header py-3">
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                    <span class="ak-labor-icon">
+                        {% if 'Riego' in labor.nombre %}
+                            <i class="ti ti-droplet"></i>
+                        {% elif 'Mantenimiento' in labor.nombre %}
+                            <i class="ti ti-tool"></i>
+                        {% elif 'líquido' in labor.nombre or 'Liquido' in labor.nombre or 'liquido' in labor.nombre %}
+                            <i class="ti ti-spray"></i>
+                        {% elif 'Planillero' in labor.nombre %}
+                            <i class="ti ti-clipboard-list"></i>
+                        {% else %}
+                            <i class="ti ti-leaf"></i>
+                        {% endif %}
+                    </span>
+                    <div class="min-w-0">
+                        <h3 class="card-title text-truncate">{{ labor.nombre }}</h3>
+                        <span class="badge badge-lt-blue mt-1" style="font-size: 0.66rem;">Asignable por cuartel</span>
+                    </div>
+                </div>
+
+                <a href="{% url 'eliminar_labor' labor.pk %}" class="ak-assigned-remove" title="Eliminar labor">
+                    <i class="ti ti-trash"></i>
+                </a>
+            </div>
+
+            <div class="card-body d-flex flex-column gap-3">
+                {% if labor.descripcion %}
+                <p class="text-muted small mb-0">{{ labor.descripcion }}</p>
+                {% endif %}
+
+                <!-- Formulario de asignación directa con combobox filtrable + cuartel -->
+                <form method="POST" action="{% url 'asignar_empleado_labor' labor.pk %}" class="d-flex flex-column gap-2">
+                    {% csrf_token %}
+
+                    <div>
+                        <label class="form-label mb-1" style="font-size: 0.76rem;">Empleado de Campo</label>
+                        <div class="ak-combobox" data-empleado-combobox>
+                            <input type="hidden" name="empleado_id" data-combobox-value>
+                            <div class="ak-combobox-input-wrap">
+                                <input
+                                    type="text"
+                                    name="empleado_busqueda"
+                                    class="form-control form-control-sm ak-combobox-input"
+                                    placeholder="Escribe o despliega empleados..."
+                                    autocomplete="off"
+                                    data-combobox-input
+                                    required
+                                >
+                                <button type="button" class="ak-combobox-toggle" data-combobox-toggle title="Mostrar empleados" aria-label="Mostrar empleados">
+                                    <i class="ti ti-chevron-down"></i>
+                                </button>
+                            </div>
+                            <div class="ak-combobox-menu">
+                                {% for emp in empleados %}
+                                <button
+                                    type="button"
+                                    class="ak-combobox-option"
+                                    data-combobox-option
+                                    data-id="{{ emp.id }}"
+                                    data-label="{{ emp.get_full_name|default:emp.rut }}"
+                                    data-search="{{ emp.get_full_name }} {{ emp.rut }} {{ emp.get_rol_display }}"
+                                >
+                                    <span class="text-truncate fw-medium">{{ emp.get_full_name|default:emp.rut }}</span>
+                                    <span class="ak-combobox-option-meta">{{ emp.rut }}</span>
+                                </button>
+                                {% empty %}
+                                <div class="p-2 text-center small text-muted">No hay Empleados de Campo registrados.</div>
+                                {% endfor %}
+                                <div class="ak-combobox-empty" data-combobox-empty>Sin empleados coincidentes</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Selector de Cuartel disponible para TODAS las labores -->
+                    <div>
+                        <label class="form-label mb-1" style="font-size: 0.76rem;">Cuartel específico</label>
+                        <select name="cuartel_id" class="form-select form-select-sm">
+                            <option value="">General (sin cuartel específico)</option>
+                            {% for q in cuarteles %}
+                            <option value="{{ q.id }}">{{ q.nombre }} — {{ q.huerto.nombre }} ({{ q.variedad_fruta }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-sm w-100 mt-1">
+                        <i class="ti ti-user-plus"></i> Asignar a {{ labor.nombre }}
+                    </button>
+                </form>
+
+                <!-- Empleados asignados dentro de la card -->
+                <div class="pt-2 border-top mt-auto" style="border-color: var(--tblr-border-color) !important;">
+                    <div class="d-flex align-items-center justify-content-between mb-1">
+                        <span class="subheader">Empleados asignados</span>
+                        <span class="badge badge-lt-green">{{ labor.empleados_asignados.all|length }}</span>
+                    </div>
+
+                    {% if labor.empleados_asignados.all %}
+                    <div class="ak-assigned-list">
+                        {% for asig in labor.empleados_asignados.all %}
+                        <div class="ak-assigned-item">
+                            <div class="d-flex align-items-center gap-2 min-w-0">
+                                <span class="ak-assigned-avatar">
+                                    {{ asig.empleado.first_name|default:asig.empleado.rut|slice:":1" }}{{ asig.empleado.last_name|slice:":1" }}
+                                </span>
+                                <div class="min-w-0">
+                                    <div class="fw-medium text-truncate">
+                                        {{ asig.empleado.get_full_name|default:asig.empleado.rut }}
+                                    </div>
+                                    <div class="d-flex flex-wrap align-items-center gap-1">
+                                        <span class="text-muted" style="font-size: 0.7rem;">{{ asig.empleado.rut }}</span>
+                                        {% if asig.cuartel %}
+                                        <span class="badge badge-lt-blue" style="font-size: 0.65rem;">
+                                            <i class="ti ti-map-pin"></i> {{ asig.cuartel.nombre }}
+                                        </span>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            </div>
+                            <form method="POST" action="{% url 'quitar_asignacion_labor' asig.pk %}" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="ak-assigned-remove" title="Quitar asignación">
+                                    <i class="ti ti-x"></i>
+                                </button>
+                            </form>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="text-muted small py-2 text-center">Sin empleados asignados todavía.</div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    {% empty %}
+    <div class="col-12">
+        <div class="card">
+            <div class="ak-empty-state">
+                <img src="{% static 'core/img/ilustraciones/vacio_sin_registros.svg' %}" alt="Sin labores">
+                <p class="text-muted mb-3">No hay labores registradas.</p>
+                <a href="{% url 'crear_labor' %}" class="btn btn-primary btn-sm"><i class="ti ti-plus"></i> Crear primera labor</a>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endblock %}

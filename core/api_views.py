@@ -1,0 +1,684 @@
+"""
+API REST liviana para la app móvil Android AgroKODIT.
+Optimizada para bajo consumo de batería y datos en terreno:
+- Autenticación stateless por token firmado (Authorization: Bearer <token>)
+- Payloads JSON compactos y consolidados (evita múltiples peticiones)
+- Mismas reglas estrictas de roles (RBAC) que el sistema web
+- Escaneo QR de cosecha: 1 escaneo = 1 capacho (4,5 kg)
+"""
+
+import json
+from datetime import datetime, timedelta
+from decimal import Decimal
+from functools import wraps
+
+from django.contrib.auth import authenticate
+from django.contrib.auth.password_validation import validate_password
+from django.core import signing
+from django.core.exceptions import ValidationError
+from django.db import connection
+from django.db.models import Count, Q, Sum
+from django.http import JsonResponse
+from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
+
+from .forms import normalizar_rut
+from .models import (
+    Asistencia,
+    AsignacionEmpleadoLabor,
+    CodigoQR,
+    Contrato,
+    Cuadrilla,
+    Cuartel,
+    Huerto,
+    Jornada,
+    Predio,
+    Produccion,
+    Temporada,
+    Usuario,
+)
+from .views import (
+    ROLES_COSECHA_TERRENO,
+    ROLES_DASHBOARD,
+    ROLES_REPORTES,
+    ROLES_RRHH_TRABAJADORES,
+    ROLES_VER_CAMPO,
+    ROLES_VER_TRABAJADORES,
+    _calcular_horas,
+    _parse_hora,
+)
+
+TOKEN_SALT = 'agrokodit.mobile.api.v1'
+TOKEN_MAX_AGE = 60 * 60 * 24 * 30  # 30 días
+
+
+def _crear_token(usuario):
+    return signing.dumps({'uid': usuario.id, 'rut': usuario.rut}, salt=TOKEN_SALT)
+
+
+def _leer_json(request):
+    if not request.body:
+        return {}
+    try:
+        return json.loads(request.body.decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        return {}
+
+
+def _permisos_para(user):
+    rol = user.rol
+    es_super = user.is_superuser
+    return {
+        'ver_dashboard': es_super or rol in ROLES_DASHBOARD,
+        'gestionar_jornadas': es_super or rol in ROLES_COSECHA_TERRENO,
+        'escanear_qr': es_super or rol in ROLES_COSECHA_TERRENO,
+        'ver_campo': es_super or rol in ROLES_VER_CAMPO,
+        'ver_trabajadores': es_super or rol in ROLES_VER_TRABAJADORES,
+        'gestionar_rrhh': es_super or rol in ROLES_RRHH_TRABAJADORES,
+        'ver_reportes': es_super or rol in ROLES_REPORTES,
+        'ver_mis_labores': rol == 'EMPLEADO_CAMPO',
+        'es_trabajador': rol == 'TRABAJADOR',
+        'es_contratista': rol == 'CONTRATISTA',
+    }
+
+
+def _serializar_usuario(user):
+    return {
+        'id': user.id,
+        'rut': user.rut,
+        'nombre': user.get_full_name().strip() or user.rut,
+        'email': user.email or '',
+        'telefono': user.telefono or '',
+        'rol': user.rol,
+        'rol_display': user.get_rol_display(),
+        'es_empleado': user.es_empleado,
+        'debe_cambiar_password': bool(user.es_empleado and user.debe_cambiar_password),
+        'permisos': _permisos_para(user),
+    }
+
+
+def api_auth_requerida(roles_permitidos=None, permitir_clave_temporal=False):
+    def decorator(view_func):
+        @wraps(view_func)
+        def _wrapped(request, *args, **kwargs):
+            auth_header = request.META.get('HTTP_AUTHORIZATION', '')
+            if not auth_header.startswith('Bearer '):
+                return JsonResponse({'error': 'Token de autenticación requerido.'}, status=401)
+            token = auth_header[7:].strip()
+            try:
+                data = signing.loads(token, salt=TOKEN_SALT, max_age=TOKEN_MAX_AGE)
+            except signing.SignatureExpired:
+                return JsonResponse({'error': 'Sesión expirada. Inicia sesión nuevamente.'}, status=401)
+            except signing.BadSignature:
+                return JsonResponse({'error': 'Token inválido.'}, status=401)
+
+            user = Usuario.objects.filter(pk=data.get('uid'), is_active=True).first()
+            if user is None:
+                return JsonResponse({'error': 'Usuario no encontrado o inactivo.'}, status=401)
+
+            if not permitir_clave_temporal and user.es_empleado and user.debe_cambiar_password:
+                return JsonResponse({
+                    'error': 'Debes cambiar tu contraseña temporal antes de continuar.',
+                    'debe_cambiar_password': True,
+                }, status=403)
+
+            if roles_permitidos is not None:
+                if not (user.is_superuser or user.rol in roles_permitidos):
+                    return JsonResponse({'error': 'No tienes permisos para esta acción.'}, status=403)
+
+            request.api_user = user
+            return view_func(request, *args, **kwargs)
+        return _wrapped
+    return decorator
+
+
+# =====================================================================
+# HEALTHCHECK (VERIFICAR EC2 + RDS)
+# =====================================================================
+
+def api_health(request):
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+        return JsonResponse({'ok': True, 'service': 'AgroKODIT', 'db': 'connected'})
+    except Exception as exc:
+        return JsonResponse({'ok': False, 'service': 'AgroKODIT', 'db': str(exc)}, status=500)
+
+
+# =====================================================================
+# AUTENTICACIÓN Y CAMBIO DE CONTRASEÑA
+# =====================================================================
+
+@csrf_exempt
+def api_login(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Método no permitido.'}, status=405)
+
+    body = _leer_json(request)
+    rut_ingresado = normalizar_rut(body.get('rut', ''))
+    password = (body.get('password') or '').strip()
+
+    if not rut_ingresado:
+        return JsonResponse({'error': 'Debes ingresar tu RUT.'}, status=400)
+
+    usuario = Usuario.objects.filter(rut__iexact=rut_ingresado, is_active=True).first()
+    if usuario is None:
+        return JsonResponse({'error': 'RUT o contraseña incorrectos.'}, status=401)
+
+    # Trabajadores y Contratistas: solo RUT, sin contraseña (igual que la web)
+    if usuario.es_solo_lectura:
+        return JsonResponse({
+            'token': _crear_token(usuario),
+            'usuario': _serializar_usuario(usuario),
+        })
+
+    # Empleados: contraseña obligatoria
+    if not password:
+        return JsonResponse({
+            'error': 'Este perfil de empleado requiere contraseña.',
+            'requiere_password': True,
+        }, status=400)
+
+    user = authenticate(request, username=usuario.rut, password=password)
+    if user is None:
+        return JsonResponse({'error': 'RUT o contraseña incorrectos.'}, status=401)
+
+    return JsonResponse({
+        'token': _crear_token(user),
+        'usuario': _serializar_usuario(user),
+    })
+
+
+@csrf_exempt
+@api_auth_requerida(permitir_clave_temporal=True)
+def api_cambiar_password(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Método no permitido.'}, status=405)
+
+    user = request.api_user
+    if not user.es_empleado:
+        return JsonResponse({'error': 'Solo los empleados utilizan contraseña.'}, status=400)
+
+    body = _leer_json(request)
+    actual = (body.get('password_actual') or '').strip()
+    nueva = (body.get('nueva_password') or '').strip()
+    confirmar = (body.get('confirmar_password') or '').strip()
+
+    if not user.check_password(actual):
+        return JsonResponse({'error': 'La contraseña actual no es correcta.'}, status=400)
+    if not nueva or nueva != confirmar:
+        return JsonResponse({'error': 'Las contraseñas nuevas no coinciden.'}, status=400)
+    if nueva == actual or user.check_password(nueva):
+        return JsonResponse({'error': 'La nueva contraseña debe ser distinta a la actual.'}, status=400)
+
+    try:
+        validate_password(nueva, user=user)
+    except ValidationError as exc:
+        return JsonResponse({'error': ' '.join(exc.messages)}, status=400)
+
+    user.set_password(nueva)
+    user.debe_cambiar_password = False
+    user.save(update_fields=['password', 'debe_cambiar_password'])
+
+    return JsonResponse({
+        'ok': True,
+        'mensaje': 'Contraseña personalizada actualizada correctamente.',
+        'usuario': _serializar_usuario(user),
+    })
+
+
+# =====================================================================
+# RESUMEN CONSOLIDADO POR ROL (1 SOLA PETICIÓN PARA AHORRAR BATERÍA)
+# =====================================================================
+
+@api_auth_requerida()
+def api_resumen(request):
+    user = request.api_user
+    hoy = timezone.now().date()
+    data = {'usuario': _serializar_usuario(user)}
+
+    if user.is_superuser or user.rol in ROLES_DASHBOARD:
+        prod_tot = Produccion.objects.filter(trabajador__isnull=False).aggregate(
+            capachos=Sum('capachos'), kilos=Sum('kilos')
+        )
+        data['dashboard'] = {
+            'predios': Predio.objects.count(),
+            'huertos': Huerto.objects.count(),
+            'cuarteles': Cuartel.objects.count(),
+            'trabajadores': Usuario.objects.filter(rol='TRABAJADOR').count(),
+            'contratistas': Usuario.objects.filter(rol='CONTRATISTA').count(),
+            'jornadas_activas': Jornada.objects.filter(estado='INICIADA').count(),
+            'total_capachos': prod_tot['capachos'] or 0,
+            'total_kilos': float(prod_tot['kilos'] or 0),
+        }
+
+    if user.rol == 'EMPLEADO_CAMPO':
+        labores = AsignacionEmpleadoLabor.objects.filter(
+            empleado=user
+        ).select_related('labor', 'cuartel', 'cuartel__huerto')
+        data['mis_labores'] = [
+            {
+                'id': a.id,
+                'labor': a.labor.nombre,
+                'descripcion': a.labor.descripcion or '',
+                'cuartel': a.cuartel.nombre if a.cuartel else 'General',
+                'huerto': a.cuartel.huerto.nombre if a.cuartel else '',
+                'fecha': a.fecha_asignacion.strftime('%d/%m/%Y'),
+            }
+            for a in labores
+        ]
+
+    if user.rol == 'TRABAJADOR':
+        asist_hoy = Asistencia.objects.filter(trabajador=user, jornada__fecha=hoy).select_related('jornada', 'jornada__cuartel').first()
+        prod = Produccion.objects.filter(trabajador=user).aggregate(
+            capachos=Sum('capachos'), kilos=Sum('kilos')
+        )
+        hrs = Asistencia.objects.filter(trabajador=user).aggregate(h=Sum('horas_trabajadas'))['h'] or Decimal('0.0')
+        tot_k = float(prod['kilos'] or 0)
+        tot_c = int(prod['capachos'] or 0)
+        tot_h = float(hrs)
+        data['mi_panel'] = {
+            'estado_hoy': asist_hoy.get_estado_display() if asist_hoy else 'Sin registro hoy',
+            'hora_entrada': asist_hoy.hora_llegada.strftime('%H:%M') if (asist_hoy and asist_hoy.hora_llegada) else '—',
+            'hora_salida': asist_hoy.hora_salida.strftime('%H:%M') if (asist_hoy and asist_hoy.hora_salida) else '—',
+            'cuartel_hoy': asist_hoy.jornada.cuartel.nombre if (asist_hoy and asist_hoy.jornada.cuartel) else '—',
+            'total_capachos': tot_c,
+            'total_kilos': tot_k,
+            'total_horas': tot_h,
+            'rendimiento_kg_hr': round(tot_k / tot_h, 1) if tot_h > 0 else 0.0,
+            'capachos_hr': round(tot_c / tot_h, 1) if tot_h > 0 else 0.0,
+        }
+
+    if user.rol == 'CONTRATISTA':
+        mis_t = Usuario.objects.filter(contratista=user, rol='TRABAJADOR').order_by('last_name', 'first_name')
+        ids = list(mis_t.values_list('id', flat=True))
+        prod = Produccion.objects.filter(trabajador_id__in=ids).aggregate(
+            capachos=Sum('capachos'), kilos=Sum('kilos')
+        )
+        data['contratista_panel'] = {
+            'total_trabajadores': len(ids),
+            'total_capachos': int(prod['capachos'] or 0),
+            'total_kilos': float(prod['kilos'] or 0),
+            'trabajadores': [
+                {'id': t.id, 'rut': t.rut, 'nombre': t.get_full_name().strip() or t.rut, 'telefono': t.telefono or ''}
+                for t in mis_t
+            ],
+        }
+
+    return JsonResponse(data)
+
+
+# =====================================================================
+# JORNADAS, ASISTENCIA Y ESCÁNER QR (JEFE_CAMPO, GERENTE_CAMPO, ADMIN)
+# =====================================================================
+
+@api_auth_requerida(roles_permitidos=ROLES_COSECHA_TERRENO)
+def api_jornadas(request):
+    jornadas = Jornada.objects.select_related(
+        'cuadrilla', 'cuadrilla__jefe_cuadrilla', 'temporada', 'cuartel', 'cuartel__huerto'
+    ).annotate(
+        total_capachos=Sum('producciones__capachos'),
+        total_kilos=Sum('producciones__kilos'),
+        presentes=Count('asistencias', filter=Q(asistencias__estado='PRESENTE'), distinct=True),
+    ).order_by('-fecha', '-id')[:30]
+
+    cuadrillas = Cuadrilla.objects.select_related('jefe_cuadrilla').annotate(
+        num_trabajadores=Count('trabajadores')
+    ).order_by('nombre')
+    cuarteles = Cuartel.objects.select_related('huerto', 'huerto__predio').order_by('huerto__predio__nombre', 'nombre')
+    temporadas = Temporada.objects.filter(activa=True).order_by('-fecha_inicio')
+
+    return JsonResponse({
+        'fecha_hoy': timezone.now().date().isoformat(),
+        'hora_chile': (timezone.localtime() - timedelta(hours=1)).strftime('%H:%M'),
+        'jornadas': [
+            {
+                'id': j.id,
+                'fecha': j.fecha.isoformat(),
+                'estado': j.estado,
+                'estado_display': j.get_estado_display(),
+                'cuadrilla_id': j.cuadrilla_id,
+                'cuadrilla': j.cuadrilla.nombre,
+                'jefe': j.cuadrilla.jefe_cuadrilla.get_full_name().strip() or j.cuadrilla.jefe_cuadrilla.rut,
+                'cuartel_id': j.cuartel_id,
+                'cuartel': j.cuartel.nombre if j.cuartel else 'Sin cuartel',
+                'fruta': j.cuartel.huerto.tipo_fruta if j.cuartel else '',
+                'temporada': j.temporada.nombre,
+                'presentes': j.presentes or 0,
+                'total_capachos': j.total_capachos or 0,
+                'total_kilos': float(j.total_kilos or 0),
+            }
+            for j in jornadas
+        ],
+        'cuadrillas': [
+            {
+                'id': c.id,
+                'nombre': str(c),
+                'num_trabajadores': c.num_trabajadores,
+            }
+            for c in cuadrillas
+        ],
+        'cuarteles': [
+            {
+                'id': q.id,
+                'nombre': f"{q.nombre} ({q.huerto.tipo_fruta} - {q.variedad_fruta})",
+                'predio': q.huerto.predio.nombre,
+            }
+            for q in cuarteles
+        ],
+        'temporadas': [
+            {'id': t.id, 'nombre': t.nombre}
+            for t in temporadas
+        ],
+    })
+
+
+@csrf_exempt
+@api_auth_requerida(roles_permitidos=ROLES_COSECHA_TERRENO)
+def api_crear_jornada(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Método no permitido.'}, status=405)
+
+    body = _leer_json(request)
+    cuadrilla_id = body.get('cuadrilla_id')
+    cuartel_id = body.get('cuartel_id')
+    temporada_id = body.get('temporada_id')
+    fecha_raw = (body.get('fecha') or '').strip()
+
+    try:
+        fecha = datetime.strptime(fecha_raw, '%Y-%m-%d').date() if fecha_raw else timezone.now().date()
+    except ValueError:
+        return JsonResponse({'error': 'Formato de fecha inválido (YYYY-MM-DD).'}, status=400)
+
+    cuadrilla = Cuadrilla.objects.filter(pk=cuadrilla_id).first()
+    if not cuadrilla:
+        return JsonResponse({'error': 'Selecciona una cuadrilla válida.'}, status=400)
+
+    temporada = Temporada.objects.filter(pk=temporada_id).first() or Temporada.objects.filter(activa=True).first()
+    if not temporada:
+        return JsonResponse({'error': 'No hay una temporada activa disponible.'}, status=400)
+
+    cuartel = Cuartel.objects.filter(pk=cuartel_id).first() if cuartel_id else None
+
+    existente = Jornada.objects.filter(fecha=fecha, cuadrilla=cuadrilla).first()
+    if existente:
+        return JsonResponse({
+            'error': f'Ya existe una jornada para {cuadrilla.nombre} el {fecha}.',
+            'jornada_id': existente.id,
+        }, status=409)
+
+    jornada = Jornada.objects.create(
+        fecha=fecha,
+        cuadrilla=cuadrilla,
+        temporada=temporada,
+        cuartel=cuartel,
+        estado='PENDIENTE',
+    )
+    return JsonResponse({
+        'ok': True,
+        'jornada_id': jornada.id,
+        'estado': jornada.estado,
+        'mensaje': 'Jornada creada. Toma la asistencia para confirmar el inicio.',
+    }, status=201)
+
+
+@csrf_exempt
+@api_auth_requerida(roles_permitidos=ROLES_COSECHA_TERRENO)
+def api_asistencia_jornada(request, jornada_pk):
+    jornada = Jornada.objects.select_related('cuadrilla', 'cuartel').filter(pk=jornada_pk).first()
+    if not jornada:
+        return JsonResponse({'error': 'Jornada no encontrada.'}, status=404)
+
+    trabajadores = list(jornada.cuadrilla.trabajadores.all().order_by('first_name', 'last_name'))
+    hora_chile = (timezone.localtime() - timedelta(hours=1)).strftime('%H:%M')
+
+    if request.method == 'GET':
+        modo = request.GET.get('modo', 'inicio' if jornada.estado == 'PENDIENTE' else 'editar')
+        existentes = {a.trabajador_id: a for a in jornada.asistencias.all()}
+        filas = []
+        for t in trabajadores:
+            a = existentes.get(t.id)
+            if a:
+                presente = (a.estado == 'PRESENTE')
+                h_in = a.hora_llegada.strftime('%H:%M') if a.hora_llegada else ''
+                h_out = a.hora_salida.strftime('%H:%M') if a.hora_salida else (hora_chile if (modo == 'termino' and presente) else '')
+                atraso = a.atraso_minutos
+            else:
+                presente = (modo == 'inicio')
+                h_in = hora_chile if presente else ''
+                h_out = hora_chile if (modo == 'termino' and presente) else ''
+                atraso = 0
+
+            horas_auto = float(_calcular_horas(_parse_hora(h_in), _parse_hora(h_out))) if (modo == 'termino' and presente and h_in and h_out) else 0.0
+            filas.append({
+                'trabajador_id': t.id,
+                'nombre': t.get_full_name().strip() or t.rut,
+                'rut': t.rut,
+                'presente': presente,
+                'hora_entrada': h_in,
+                'hora_salida': h_out,
+                'atraso_minutos': atraso,
+                'horas_auto': horas_auto,
+            })
+
+        return JsonResponse({
+            'jornada_id': jornada.id,
+            'fecha': jornada.fecha.isoformat(),
+            'cuadrilla': jornada.cuadrilla.nombre,
+            'cuartel': jornada.cuartel.nombre if jornada.cuartel else 'Sin cuartel',
+            'estado': jornada.estado,
+            'modo': modo,
+            'hora_chile': hora_chile,
+            'trabajadores': filas,
+        })
+
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Método no permitido.'}, status=405)
+
+    if jornada.estado == 'TERMINADA':
+        return JsonResponse({'error': 'Esta jornada ya se encuentra terminada.'}, status=400)
+
+    body = _leer_json(request)
+    modo = body.get('modo', 'inicio')
+    registros = body.get('registros', [])
+    por_id = {int(r['trabajador_id']): r for r in registros if 'trabajador_id' in r}
+
+    for t in trabajadores:
+        r = por_id.get(t.id, {})
+        presente = bool(r.get('presente', False))
+        estado = 'PRESENTE' if presente else 'AUSENTE'
+        hora_ent = _parse_hora(r.get('hora_entrada', '')) if presente else None
+        hora_sal = _parse_hora(r.get('hora_salida', '')) if (modo == 'termino' and presente) else None
+        try:
+            atraso = max(0, int(r.get('atraso_minutos', 0) or 0))
+        except (TypeError, ValueError):
+            atraso = 0
+
+        horas_val = _calcular_horas(hora_ent, hora_sal) if (modo == 'termino' and presente and hora_ent and hora_sal) else Decimal('0.0')
+
+        defaults = {
+            'estado': estado,
+            'hora_llegada': hora_ent,
+            'atraso_minutos': atraso if presente else 0,
+            'horas_trabajadas': horas_val,
+        }
+        if modo == 'termino':
+            defaults['hora_salida'] = hora_sal
+
+        Asistencia.objects.update_or_create(jornada=jornada, trabajador=t, defaults=defaults)
+
+    if modo == 'inicio':
+        jornada.estado = 'INICIADA'
+        jornada.save(update_fields=['estado'])
+        msg = 'Inicio de jornada confirmado con asistencia.'
+    elif modo == 'termino':
+        jornada.estado = 'TERMINADA'
+        jornada.validada_por = request.api_user
+        jornada.fecha_validacion = timezone.now()
+        jornada.save(update_fields=['estado', 'validada_por', 'fecha_validacion'])
+        msg = 'Término de jornada confirmado y horas calculadas automáticamente.'
+    else:
+        msg = 'Asistencia y atrasos actualizados.'
+
+    return JsonResponse({
+        'ok': True,
+        'estado': jornada.estado,
+        'mensaje': msg,
+    })
+
+
+@csrf_exempt
+@api_auth_requerida(roles_permitidos=ROLES_COSECHA_TERRENO)
+def api_escanear_qr_capacho(request, jornada_pk):
+    """Registra +1 capacho (4,5 kg) al escanear el código QR de un trabajador/contratista."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Método no permitido.'}, status=405)
+
+    jornada = Jornada.objects.select_related('cuadrilla', 'cuartel').filter(pk=jornada_pk).first()
+    if not jornada:
+        return JsonResponse({'error': 'Jornada no encontrada.'}, status=404)
+    if jornada.estado != 'INICIADA':
+        return JsonResponse({'error': 'Solo puedes escanear capachos en una jornada INICIADA.'}, status=400)
+
+    body = _leer_json(request)
+    qr_raw = (body.get('qr_raw') or '').strip()
+    if not qr_raw:
+        return JsonResponse({'error': 'Código QR vacío.'}, status=400)
+
+    try:
+        cantidad = max(1, int(body.get('cantidad', 1) or 1))
+    except (TypeError, ValueError):
+        cantidad = 1
+
+    # Resolver trabajador/contratista desde JSON del QR o código único AK-QR-... o RUT
+    usuario = None
+    codigo_detectado = ''
+    try:
+        qr_data = json.loads(qr_raw)
+        if isinstance(qr_data, dict):
+            codigo_detectado = (qr_data.get('codigo') or '').strip()
+            if codigo_detectado:
+                qr_obj = CodigoQR.objects.select_related('usuario').filter(codigo=codigo_detectado, activo=True).first()
+                if qr_obj:
+                    usuario = qr_obj.usuario
+            if usuario is None and qr_data.get('rut'):
+                rut_norm = normalizar_rut(qr_data['rut'])
+                usuario = Usuario.objects.filter(rut__iexact=rut_norm, rol__in=Usuario.ROLES_TRABAJADOR).first()
+            if usuario is None and qr_data.get('id'):
+                usuario = Usuario.objects.filter(pk=qr_data['id'], rol__in=Usuario.ROLES_TRABAJADOR).first()
+    except ValueError:
+        # También aceptar lectura directa de código AK-QR-... o RUT plano
+        qr_obj = CodigoQR.objects.select_related('usuario').filter(codigo=qr_raw, activo=True).first()
+        if qr_obj:
+            usuario = qr_obj.usuario
+            codigo_detectado = qr_obj.codigo
+        else:
+            rut_norm = normalizar_rut(qr_raw)
+            usuario = Usuario.objects.filter(rut__iexact=rut_norm, rol__in=Usuario.ROLES_TRABAJADOR).first()
+
+    if usuario is None:
+        return JsonResponse({'error': 'QR no reconocido en AgroKODIT o persona no válida.'}, status=404)
+
+    cuartel_id = body.get('cuartel_id') or jornada.cuartel_id
+    cuartel = Cuartel.objects.filter(pk=cuartel_id).first() or Cuartel.objects.first()
+    if cuartel is None:
+        return JsonResponse({'error': 'La jornada no tiene un cuartel asignado.'}, status=400)
+
+    # Sumar capachos al registro existente de este trabajador en esta jornada y cuartel
+    prod = Produccion.objects.filter(
+        jornada=jornada,
+        trabajador=usuario,
+        cuartel=cuartel,
+        collera__isnull=True,
+    ).first()
+
+    if prod:
+        prod.capachos += cantidad
+        prod.save()  # Recalcula kilos = capachos * 4.50 automáticamente
+    else:
+        prod = Produccion.objects.create(
+            jornada=jornada,
+            trabajador=usuario,
+            cuartel=cuartel,
+            capachos=cantidad,
+        )
+
+    tot_jornada = jornada.producciones.aggregate(
+        capachos=Sum('capachos'), kilos=Sum('kilos')
+    )
+    kilos_agregados = float((Decimal(cantidad) * Produccion.PESO_CAPACHO_KG).quantize(Decimal('0.01')))
+
+    return JsonResponse({
+        'ok': True,
+        'trabajador_id': usuario.id,
+        'trabajador_nombre': usuario.get_full_name().strip() or usuario.rut,
+        'trabajador_rut': usuario.rut,
+        'rol': usuario.get_rol_display(),
+        'cuartel': cuartel.nombre,
+        'capachos_agregados': cantidad,
+        'kilos_agregados': kilos_agregados,
+        'total_capachos_trabajador': prod.capachos,
+        'total_kilos_trabajador': float(prod.kilos),
+        'total_capachos_jornada': int(tot_jornada['capachos'] or 0),
+        'total_kilos_jornada': float(tot_jornada['kilos'] or 0),
+    })
+
+
+# =====================================================================
+# CONSULTA DE CAMPO Y TRABAJADORES (SEGÚN RBAC)
+# =====================================================================
+
+@api_auth_requerida(roles_permitidos=ROLES_VER_CAMPO)
+def api_campo(request):
+    predios = Predio.objects.annotate(num_huertos=Count('huertos')).order_by('id')
+    huertos = Huerto.objects.select_related('predio').annotate(num_cuarteles=Count('cuarteles')).order_by('id')
+    cuarteles = Cuartel.objects.select_related('huerto', 'huerto__predio').order_by('id')
+    return JsonResponse({
+        'predios': [
+            {
+                'id': p.id, 'nombre': p.nombre, 'ubicacion': p.ubicacion,
+                'superficie_ha': float(p.superficie_ha), 'num_huertos': p.num_huertos,
+            }
+            for p in predios
+        ],
+        'huertos': [
+            {
+                'id': h.id, 'nombre': h.nombre, 'predio': h.predio.nombre,
+                'tipo_fruta': h.tipo_fruta, 'superficie_ha': float(h.superficie_ha),
+                'num_cuarteles': h.num_cuarteles,
+            }
+            for h in huertos
+        ],
+        'cuarteles': [
+            {
+                'id': c.id, 'nombre': c.nombre, 'huerto': c.huerto.nombre,
+                'predio': c.huerto.predio.nombre, 'variedad': c.variedad_fruta,
+                'fruta': c.huerto.tipo_fruta, 'superficie_ha': float(c.superficie_ha),
+            }
+            for c in cuarteles
+        ],
+    })
+
+
+@api_auth_requerida(roles_permitidos=ROLES_VER_TRABAJADORES)
+def api_trabajadores(request):
+    personas = Usuario.objects.filter(
+        rol__in=Usuario.ROLES_TRABAJADOR, is_superuser=False
+    ).select_related('contratista', 'codigo_qr').order_by('rol', 'last_name', 'first_name')
+    return JsonResponse({
+        'personas': [
+            {
+                'id': u.id,
+                'rut': u.rut,
+                'nombre': u.get_full_name().strip() or u.rut,
+                'rol': u.rol,
+                'rol_display': u.get_rol_display(),
+                'telefono': u.telefono or '',
+                'contratista': u.contratista.get_full_name().strip() if u.contratista else '',
+                'tiene_qr': hasattr(u, 'codigo_qr') and u.codigo_qr is not None,
+                'codigo_qr': u.codigo_qr.codigo if (hasattr(u, 'codigo_qr') and u.codigo_qr is not None) else '',
+            }
+            for u in personas
+        ],
+    })

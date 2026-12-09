@@ -1,0 +1,189 @@
+{% extends 'core/base.html' %}
+{% block title %}Jornada {{ jornada.fecha }} - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">Cosecha · {{ jornada.temporada.nombre }}</div>
+        <h2 class="page-title">Jornada {{ jornada.fecha }} — {{ jornada.cuadrilla.nombre }}</h2>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        {% if jornada.estado == 'PENDIENTE' %}<span class="badge badge-lt-yellow px-3 py-2">Por iniciar</span>
+        {% elif jornada.estado == 'INICIADA' %}<span class="badge badge-lt-green px-3 py-2">Iniciada</span>
+        {% else %}<span class="badge badge-lt-gray px-3 py-2">Terminada</span>{% endif %}
+        <a href="{% url 'lista_jornadas' %}" class="btn btn-white btn-sm">
+            <i class="ti ti-arrow-left"></i> Volver
+        </a>
+    </div>
+</div>
+
+<!-- KPIs de la jornada -->
+<div class="row g-3 mb-3">
+    <div class="col-6 col-md-3">
+        <div class="card"><div class="card-body py-3"><div class="subheader">Presentes</div><div class="kpi-value mt-1" style="color: var(--tblr-primary);">{{ total_presentes }}</div></div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card"><div class="card-body py-3"><div class="subheader">Capachos / Kilos</div><div class="kpi-value mt-1">{{ total_capachos }} <span class="fs-6 fw-normal text-muted">({{ total_kilos }} kg)</span></div></div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card"><div class="card-body py-3"><div class="subheader">Cuartel</div><div class="fw-semibold mt-2">{{ jornada.cuartel.nombre|default:"No asignado" }}</div></div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card"><div class="card-body py-3"><div class="subheader">Cierre / Responsable</div><div class="fw-semibold mt-2">{{ jornada.validada_por.get_full_name|default:"En curso" }}</div></div></div>
+    </div>
+</div>
+
+{% if jornada.estado != 'TERMINADA' %}
+<div class="d-flex flex-wrap gap-2 mb-4">
+    {% if jornada.estado == 'PENDIENTE' %}
+        <a href="{% url 'iniciar_jornada_asistencia' jornada.pk %}" class="btn btn-primary">
+            <i class="ti ti-player-play"></i> Tomar Asistencia y Confirmar Inicio
+        </a>
+    {% else %}
+        <a href="{% url 'editar_jornada_asistencia' jornada.pk %}" class="btn btn-white">
+            <i class="ti ti-user-check"></i> Asistencia / Atrasos
+        </a>
+        <a href="{% url 'registrar_produccion' jornada.pk %}" class="btn btn-white">
+            <i class="ti ti-package"></i> Producción
+        </a>
+        <a href="{% url 'registrar_calidad' jornada.pk %}" class="btn btn-white">
+            <i class="ti ti-shield-check"></i> Control Calidad
+        </a>
+        <a href="{% url 'agregar_observacion' jornada.pk %}" class="btn btn-white">
+            <i class="ti ti-message"></i> Observación
+        </a>
+        <a href="{% url 'terminar_jornada_asistencia' jornada.pk %}" class="btn btn-accent ms-auto">
+            <i class="ti ti-flag-check"></i> Terminar Jornada
+        </a>
+    {% endif %}
+</div>
+{% endif %}
+
+<!-- Asistencia -->
+<div class="card mb-3">
+    <div class="card-header">
+        <h3 class="card-title">Asistencia del Día (Entrada y Salida)</h3>
+        {% if jornada.estado == 'PENDIENTE' %}
+            <a href="{% url 'iniciar_jornada_asistencia' jornada.pk %}" class="btn btn-primary btn-sm">Tomar Asistencia</a>
+        {% elif jornada.estado == 'INICIADA' %}
+            <div class="d-flex gap-2">
+                <a href="{% url 'editar_jornada_asistencia' jornada.pk %}" class="btn btn-white btn-sm">
+                    <i class="ti ti-clock-edit"></i> Registrar Atrasos
+                </a>
+                <a href="{% url 'terminar_jornada_asistencia' jornada.pk %}" class="btn btn-accent btn-sm">
+                    <i class="ti ti-flag-check"></i> Terminar Jornada
+                </a>
+            </div>
+        {% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Trabajador</th>
+                    <th>Estado</th>
+                    <th>Hora Entrada</th>
+                    <th>Hora Salida</th>
+                    <th>Atraso</th>
+                    <th>Horas Trabajadas</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for a in asistencias %}
+            <tr>
+                <td class="fw-medium">{{ a.trabajador.get_full_name|default:a.trabajador.rut }}</td>
+                <td>
+                    {% if a.estado == 'PRESENTE' %}<span class="badge badge-lt-green">Presente</span>
+                    {% elif a.estado == 'AUSENTE' %}<span class="badge badge-lt-red">Ausente</span>
+                    {% else %}<span class="badge badge-lt-yellow">Justificado</span>{% endif %}
+                </td>
+                <td class="text-muted">{{ a.hora_llegada|default:"—" }}</td>
+                <td class="text-muted">{{ a.hora_salida|default:"—" }}</td>
+                <td>{{ a.atraso_minutos }} min</td>
+                <td>{{ a.horas_trabajadas }} h</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="text-muted text-center py-3">Sin registros de asistencia aún.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Producción -->
+<div class="card mb-3">
+    <div class="card-header">
+        <h3 class="card-title">Producción y Cosecha (Capachos de 4,5 kg)</h3>
+        {% if jornada.estado == 'INICIADA' %}<a href="{% url 'registrar_produccion' jornada.pk %}" class="btn btn-white btn-sm">Registrar Capachos</a>{% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Trabajador</th><th>Cuartel</th><th>Capachos (4,5 kg)</th><th>Kilos Totales</th></tr></thead>
+            <tbody>
+            {% for p in producciones %}
+            <tr>
+                <td class="fw-medium">{{ p.trabajador.get_full_name|default:p.trabajador.rut }}</td>
+                <td class="text-muted">{{ p.cuartel.nombre }}</td>
+                <td><span class="badge badge-lt-orange">{{ p.capachos }} cap.</span></td>
+                <td class="fw-semibold" style="color: var(--tblr-primary);">{{ p.kilos }} kg</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" class="text-muted text-center py-3">Sin registros de cosecha.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Control de Calidad -->
+<div class="card mb-3">
+    <div class="card-header">
+        <h3 class="card-title">Control de Calidad y Mermas</h3>
+        {% if jornada.estado == 'INICIADA' %}<a href="{% url 'registrar_calidad' jornada.pk %}" class="btn btn-white btn-sm">Registrar</a>{% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Cuartel</th><th>Clasificación</th><th>Kilos</th><th>Kilos Perdidos</th><th>Motivo</th></tr></thead>
+            <tbody>
+            {% for c in calidades %}
+            <tr>
+                <td>{{ c.cuartel.nombre }}</td>
+                <td><span class="badge badge-lt-blue">{{ c.get_calidad_display }}</span></td>
+                <td>{{ c.kilos }} kg</td>
+                <td class="text-danger fw-medium">{{ c.kilos_perdidos }} kg</td>
+                <td class="text-muted">{{ c.motivo_perdida|default:"—" }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" class="text-muted text-center py-3">Sin registros de calidad.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Observaciones -->
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">Observaciones de Terreno</h3>
+        {% if jornada.estado == 'INICIADA' %}<a href="{% url 'agregar_observacion' jornada.pk %}" class="btn btn-white btn-sm">Agregar</a>{% endif %}
+    </div>
+    <div class="card-body">
+        {% for o in observaciones %}
+        <div class="p-3 rounded border mb-2" style="border-color: var(--tblr-border-color) !important;">
+            <div class="d-flex justify-content-between align-items-center">
+                <small class="text-muted fw-medium">{{ o.creado_por.get_full_name|default:o.creado_por.rut }} · {{ o.fecha_creacion|date:"d/m/Y H:i" }}</small>
+                {% if jornada.estado != 'TERMINADA' %}
+                <form method="POST" action="{% url 'eliminar_observacion' o.pk %}" class="d-inline">
+                    {% csrf_token %}
+                    <button class="btn btn-white btn-sm text-danger py-0 px-2" title="Eliminar observación"><i class="ti ti-x"></i></button>
+                </form>
+                {% endif %}
+            </div>
+            <p class="mb-0 mt-2">{{ o.texto }}</p>
+        </div>
+        {% empty %}
+        <p class="text-muted text-center mb-0 py-2">Sin observaciones registradas.</p>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

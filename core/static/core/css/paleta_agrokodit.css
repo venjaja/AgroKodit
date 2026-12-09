@@ -1,0 +1,21 @@
+:root {
+  --agro-bosque: #0F3F22;
+  --agro-verde: #17592F;
+  --agro-verde-suave: #E6F2E8;
+  --agro-fondo: #FFFFFF;
+  --agro-superficie: #F4F6F3;
+  --agro-borde: #C9D3CB;
+  --agro-texto: #0F1F17;
+  --agro-texto2: #3B4C42;
+  --agro-fruta: #9A3412;
+  --agro-fruta-viva: #EA580C;
+  --agro-sol: #F2B705;
+  --agro-ok: #17592F;
+  --agro-ok-bg: #E6F2E8;
+  --agro-alerta: #6B4000;
+  --agro-alerta-bg: #FFF3D6;
+  --agro-error: #991B1B;
+  --agro-error-bg: #FDECEA;
+  --agro-info: #1D4F91;
+  --agro-info-bg: #E7EFFA;
+}

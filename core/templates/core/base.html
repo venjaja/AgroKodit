@@ -1,0 +1,278 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}AgroKODIT - Sistema de Gestión Agrícola{% endblock %}</title>
+    <link rel="icon" type="image/svg+xml" href="{% static 'core/img/favicon/favicon.svg' %}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{% static 'core/img/favicon/favicon-32.png' %}">
+    <link rel="apple-touch-icon" href="{% static 'core/img/favicon/apple-touch-icon.png' %}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css">
+    <link rel="stylesheet" href="{% static 'core/css/paleta_agrokodit.css' %}">
+    <link rel="stylesheet" href="{% static 'core/css/estilos.css' %}">
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+
+    <!-- ============ HEADER NIVEL 1: MARCA, TEMA Y USUARIO ============ -->
+    <header class="ak-topbar">
+        <div class="container-xl d-flex align-items-center justify-content-between">
+            <div class="d-flex align-items-center gap-2">
+                <button class="ak-icon-btn d-md-none" type="button" data-bs-toggle="collapse" data-bs-target="#navbar-menu" aria-controls="navbar-menu" aria-expanded="false" aria-label="Abrir menú">
+                    <i class="ti ti-menu-2"></i>
+                </button>
+                <a href="{% url 'dashboard' %}" class="ak-brand">
+                    <img src="{% static 'core/img/logos/logo_horizontal_color.svg' %}" alt="AgroKODIT" class="ak-brand-logo logo-light-only">
+                    <img src="{% static 'core/img/logos/logo_horizontal_negativo.svg' %}" alt="AgroKODIT" class="ak-brand-logo logo-dark-only">
+                </a>
+            </div>
+
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" id="themeToggleBtn" class="ak-icon-btn" onclick="toggleTheme()" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema">
+                    <i id="themeToggleIcon" class="ti ti-moon"></i>
+                </button>
+
+                <div class="dropdown">
+                    <button class="ak-user-trigger dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        <span class="ak-avatar">
+                            {{ user.first_name|default:user.rut|slice:":1" }}{{ user.last_name|slice:":1" }}
+                        </span>
+                        <div class="d-none d-sm-block">
+                            <div class="ak-user-name">{{ user.get_full_name|default:user.rut }}</div>
+                            <div class="ak-user-role">{{ user.get_rol_display }}</div>
+                        </div>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li class="dropdown-header">RUT: {{ user.rut }} · {{ user.get_rol_display }}</li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li>
+                            <a class="dropdown-item" href="{% url 'inicio' %}">
+                                <i class="ti ti-world"></i> Página de Inicio
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item" href="{% url 'dashboard' %}">
+                                <i class="ti ti-layout-dashboard"></i> Mi Inicio
+                            </a>
+                        </li>
+                        {% if user.es_empleado %}
+                        <li>
+                            <a class="dropdown-item" href="{% url 'perfil_empleado' %}">
+                                <i class="ti ti-user-cog"></i> Mi Perfil
+                            </a>
+                        </li>
+                        {% endif %}
+                        <li><hr class="dropdown-divider"></li>
+                        <li>
+                            <a class="dropdown-item text-danger" href="{% url 'logout' %}">
+                                <i class="ti ti-logout text-danger"></i> Cerrar Sesión
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ============ HEADER NIVEL 2: BARRA DE NAVEGACIÓN ESTRICTA POR ROL ============ -->
+    {% with url_name=request.resolver_match.url_name %}
+    <nav class="navbar navbar-expand-md ak-navbar">
+        <div class="container-xl">
+            <div class="collapse navbar-collapse" id="navbar-menu">
+                <ul class="navbar-nav me-auto">
+
+                    <!-- DASHBOARD: Solo Gerentes (GerenteRRHH, GerenteCampo) y Admin -->
+                    {% if user.is_superuser or user.rol == 'ADMIN' or user.rol == 'GERENTE_RRHH' or user.rol == 'GERENTE_CAMPO' %}
+                    <li class="nav-item">
+                        <a class="nav-link {% if url_name == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}">
+                            <i class="ti ti-home nav-icon"></i>
+                            <span>Dashboard</span>
+                        </a>
+                    </li>
+                    {% endif %}
+
+                    <!-- RRHH: Solo Admin, GerenteRRHH, JefeRRHH, EmpleadoRRHH -->
+                    {% if user.is_superuser or user.rol == 'ADMIN' or user.rol == 'GERENTE_RRHH' or user.rol == 'JEFE_RRHH' or user.rol == 'EMPLEADO_RRHH' %}
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle {% if 'empleado' in url_name or 'trabajador' in url_name or 'usuario' in url_name or 'contrato' in url_name or 'qr' in url_name %}active{% endif %}" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="ti ti-users nav-icon"></i>
+                            <span>RRHH</span>
+                        </a>
+                        <ul class="dropdown-menu">
+                            {% if user.is_superuser or user.rol == 'ADMIN' or user.rol == 'GERENTE_RRHH' or user.rol == 'JEFE_RRHH' %}
+                            <li>
+                                <a class="dropdown-item {% if 'empleado' in url_name %}active{% endif %}" href="{% url 'lista_empleados' %}">
+                                    <i class="ti ti-briefcase"></i> Empleados
+                                </a>
+                            </li>
+                            {% endif %}
+                            <li>
+                                <a class="dropdown-item {% if 'trabajador' in url_name or 'usuario' in url_name %}active{% endif %}" href="{% url 'lista_trabajadores' %}">
+                                    <i class="ti ti-user-check"></i> Trabajadores y Contratistas
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item {% if 'contrato' in url_name %}active{% endif %}" href="{% url 'lista_contratos' %}">
+                                    <i class="ti ti-file-text"></i> Contratos
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item {% if 'qr' in url_name %}active{% endif %}" href="{% url 'lista_codigos_qr' %}">
+                                    <i class="ti ti-qrcode"></i> Códigos QR
+                                </a>
+                            </li>
+                        </ul>
+                    </li>
+                    {% endif %}
+
+                    <!-- TRABAJADORES Y CONTRATISTAS (Solo lectura para JefeCampo) -->
+                    {% if not user.is_superuser and user.rol == 'JEFE_CAMPO' %}
+                    <li class="nav-item">
+                        <a class="nav-link {% if 'trabajador' in url_name or 'usuario' in url_name %}active{% endif %}" href="{% url 'lista_trabajadores' %}">
+                            <i class="ti ti-users nav-icon"></i>
+                            <span>Trabajadores y Contratistas</span>
+                        </a>
+                    </li>
+                    {% endif %}
+
+                    <!-- CAMPO (directo, sin desplegable): GerenteCampo, Admin y JefeCampo (solo lectura) -->
+                    {% if user.is_superuser or user.rol == 'ADMIN' or user.rol == 'GERENTE_CAMPO' or user.rol == 'JEFE_CAMPO' %}
+                    <li class="nav-item">
+                        <a class="nav-link {% if url_name == 'campo' or 'predio' in url_name or 'huerto' in url_name or 'cuartel' in url_name %}active{% endif %}" href="{% url 'campo' %}">
+                            <i class="ti ti-map-2 nav-icon"></i>
+                            <span>Campo</span>
+                        </a>
+                    </li>
+                    {% endif %}
+
+                    <!-- COSECHA: Solo Admin, GerenteCampo, JefeCampo -->
+                    {% if user.is_superuser or user.rol == 'ADMIN' or user.rol == 'GERENTE_CAMPO' or user.rol == 'JEFE_CAMPO' %}
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle {% if 'labor' in url_name or 'temporada' in url_name or 'jornada' in url_name or 'registrar_' in url_name or 'asignar_' in url_name or 'observacion' in url_name %}active{% endif %}" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="ti ti-seeding nav-icon"></i>
+                            <span>Cosecha</span>
+                        </a>
+                        <ul class="dropdown-menu">
+                            <li>
+                                <a class="dropdown-item {% if 'labor' in url_name %}active{% endif %}" href="{% url 'lista_labores' %}">
+                                    <i class="ti ti-tool"></i> Labores
+                                </a>
+                            </li>
+                            {% if user.is_superuser or user.rol == 'ADMIN' or user.rol == 'GERENTE_CAMPO' %}
+                            <li>
+                                <a class="dropdown-item {% if 'temporada' in url_name %}active{% endif %}" href="{% url 'lista_temporadas' %}">
+                                    <i class="ti ti-calendar-event"></i> Temporadas
+                                </a>
+                            </li>
+                            {% endif %}
+                            <li>
+                                <a class="dropdown-item {% if 'jornada' in url_name %}active{% endif %}" href="{% url 'lista_jornadas' %}">
+                                    <i class="ti ti-clipboard-check"></i> Jornadas
+                                </a>
+                            </li>
+                        </ul>
+                    </li>
+                    {% endif %}
+
+                    <!-- REPORTES: Solo Jefes y Gerentes (y Admin) -->
+                    {% if user.is_superuser or user.rol == 'ADMIN' or user.rol == 'GERENTE_RRHH' or user.rol == 'JEFE_RRHH' or user.rol == 'GERENTE_CAMPO' or user.rol == 'JEFE_CAMPO' %}
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle {% if 'reporte' in url_name %}active{% endif %}" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="ti ti-chart-bar nav-icon"></i>
+                            <span>Reportes</span>
+                        </a>
+                        <ul class="dropdown-menu">
+                            <li>
+                                <a class="dropdown-item {% if url_name == 'reporte_produccion' %}active{% endif %}" href="{% url 'reporte_produccion' %}">
+                                    <i class="ti ti-package"></i> Producción
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item {% if url_name == 'reporte_asistencia' %}active{% endif %}" href="{% url 'reporte_asistencia' %}">
+                                    <i class="ti ti-calendar-stats"></i> Asistencia
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item {% if url_name == 'reporte_rendimiento' %}active{% endif %}" href="{% url 'reporte_rendimiento' %}">
+                                    <i class="ti ti-trending-up"></i> Rendimiento
+                                </a>
+                            </li>
+                        </ul>
+                    </li>
+                    {% endif %}
+
+                    <!-- EMPLEADO DE CAMPO: Mis Tareas Asignadas -->
+                    {% if user.rol == 'EMPLEADO_CAMPO' and not user.is_superuser %}
+                    <li class="nav-item">
+                        <a class="nav-link {% if url_name == 'panel_empleado_campo' %}active{% endif %}" href="{% url 'panel_empleado_campo' %}">
+                            <i class="ti ti-checklist nav-icon"></i>
+                            <span>Mis Tareas</span>
+                        </a>
+                    </li>
+                    {% endif %}
+
+                    <!-- CONTRATISTA: Solo consulta -->
+                    {% if user.rol == 'CONTRATISTA' and not user.is_superuser %}
+                    <li class="nav-item">
+                        <a class="nav-link {% if url_name == 'panel_contratista' %}active{% endif %}" href="{% url 'panel_contratista' %}">
+                            <i class="ti ti-eye nav-icon"></i>
+                            <span>Consulta Contratista</span>
+                        </a>
+                    </li>
+                    {% endif %}
+
+                    <!-- TRABAJADOR: Solo consulta -->
+                    {% if user.rol == 'TRABAJADOR' and not user.is_superuser %}
+                    <li class="nav-item">
+                        <a class="nav-link {% if url_name == 'panel_trabajador' %}active{% endif %}" href="{% url 'panel_trabajador' %}">
+                            <i class="ti ti-user nav-icon"></i>
+                            <span>Mi Panel (Solo consulta)</span>
+                        </a>
+                    </li>
+                    {% endif %}
+
+                </ul>
+            </div>
+        </div>
+    </nav>
+    {% endwith %}
+
+    <!-- ============ CONTENIDO PRINCIPAL ============ -->
+    <main class="page-wrapper">
+        <div class="container-xl">
+            {% if messages %}
+                <div class="mb-3">
+                    {% for message in messages %}
+                        <div class="alert alert-dismissible fade show ak-alert d-flex align-items-center justify-content-between mb-2" role="alert">
+                            <div class="d-flex align-items-center gap-2 fw-medium">
+                                <i class="ti ti-info-circle" style="color: var(--tblr-primary); font-size: 1.15rem;"></i>
+                                <span>{{ message }}</span>
+                            </div>
+                            <button type="button" class="btn-close position-static" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+
+    <!-- ============ FOOTER ============ -->
+    <footer class="ak-footer mt-auto">
+        <div class="container-xl d-flex flex-column flex-sm-row align-items-center justify-content-between gap-2">
+            <div>AgroKODIT &middot; Sistema de Gestión Agrícola</div>
+            <div><a href="{% url 'inicio' %}" class="text-muted">Página de Inicio</a></div>
+        </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{% static 'core/js/app.js' %}"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

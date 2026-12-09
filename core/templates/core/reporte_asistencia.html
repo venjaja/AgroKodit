@@ -1,0 +1,81 @@
+{% extends 'core/base.html' %}
+{% block title %}Reporte de Asistencia - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">Reportes</div>
+        <h2 class="page-title">Reporte de Asistencia y Atrasos</h2>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <a href="{% url 'reporte_asistencia_pdf' %}?desde={{ fecha_desde }}&hasta={{ fecha_hasta }}" class="btn btn-accent btn-sm">
+            <i class="ti ti-file-type-pdf"></i> Exportar PDF
+        </a>
+        <a href="{% url 'reportes' %}" class="btn btn-white btn-sm">
+            <i class="ti ti-arrow-left"></i> Centro de Reportes
+        </a>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body py-3">
+        <form method="GET" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Fecha Desde</label>
+                <input type="date" name="desde" class="form-control form-control-sm" value="{{ fecha_desde }}">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Fecha Hasta</label>
+                <input type="date" name="hasta" class="form-control form-control-sm" value="{{ fecha_hasta }}">
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-primary btn-sm w-100"><i class="ti ti-filter"></i> Filtrar</button>
+            </div>
+            {% if fecha_desde or fecha_hasta %}
+            <div class="col-md-2">
+                <a href="{% url 'reporte_asistencia' %}" class="btn btn-white btn-sm w-100">Limpiar</a>
+            </div>
+            {% endif %}
+        </form>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-6 col-md-3"><div class="card"><div class="card-body py-3"><div class="subheader">Total Registros</div><div class="kpi-value mt-1">{{ total }}</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card"><div class="card-body py-3"><div class="subheader">Presentes</div><div class="kpi-value mt-1" style="color: var(--tblr-primary);">{{ presentes }}</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card"><div class="card-body py-3"><div class="subheader">Ausentes</div><div class="kpi-value mt-1 text-danger">{{ ausentes }}</div></div></div></div>
+    <div class="col-6 col-md-3"><div class="card"><div class="card-body py-3"><div class="subheader">% Presentismo</div><div class="kpi-value mt-1">{{ porcentaje }}%</div></div></div></div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h3 class="card-title">Resumen por Trabajador</h3></div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Trabajador</th>
+                    <th>RUT</th>
+                    <th>Días Presente</th>
+                    <th>Días Ausente</th>
+                    <th>Atrasos Acumulados</th>
+                    <th>Promedio Horas/Día</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for t in por_trabajador %}
+            <tr>
+                <td class="fw-medium">{{ t.trabajador__first_name }} {{ t.trabajador__last_name }}</td>
+                <td class="text-muted">{{ t.trabajador__rut }}</td>
+                <td><span class="badge badge-lt-green">{{ t.dias_presente }}</span></td>
+                <td><span class="badge badge-lt-red">{{ t.dias_ausente }}</span></td>
+                <td>{{ t.total_atrasos|default:"0" }} min</td>
+                <td>{{ t.promedio_horas|floatformat:1|default:"0" }} hrs</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="text-muted text-center py-3">No hay registros de asistencia para mostrar.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

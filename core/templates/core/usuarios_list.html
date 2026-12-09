@@ -1,0 +1,111 @@
+{% extends 'core/base.html' %}
+{% block title %}Trabajadores y Contratistas - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">RRHH · Acceso Solo Consulta (RUT sin contraseña)</div>
+        <h2 class="page-title">Trabajadores y Contratistas</h2>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        {% if puede_ver_empleados %}
+        <a href="{% url 'lista_empleados' %}" class="btn btn-white">
+            <i class="ti ti-briefcase"></i> Ver Empleados
+        </a>
+        {% endif %}
+        {% if puede_gestionar_trabajadores %}
+        <a href="{% url 'lista_codigos_qr' %}" class="btn btn-white">
+            <i class="ti ti-qrcode"></i> Códigos QR
+        </a>
+        <a href="{% url 'crear_trabajador' %}" class="btn btn-primary">
+            <i class="ti ti-plus"></i> Nuevo Trabajador / Contratista
+        </a>
+        {% else %}
+        <span class="badge badge-lt-blue px-3 py-2">
+            <i class="ti ti-eye me-1"></i> Modo solo consulta
+        </span>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Filtros por Contratista -->
+{% if contratistas %}
+<div class="ak-filter-bar mb-3">
+    <div class="ak-pill-group flex-wrap">
+        <a href="{% url 'lista_trabajadores' %}" class="ak-pill-btn {% if not contratista_seleccionado %}active{% endif %}">
+            Todos
+        </a>
+        {% for c in contratistas %}
+        <a href="{% url 'lista_trabajadores' %}?contratista={{ c.id }}" class="ak-pill-btn {% if contratista_seleccionado == c.id|stringformat:'s' %}active{% endif %}">
+            {{ c.get_full_name|default:c.rut }}
+            <span class="ak-pill-count">{{ c.num_trabajadores }}</span>
+        </a>
+        {% endfor %}
+        <a href="{% url 'lista_trabajadores' %}?contratista=sin_contratista" class="ak-pill-btn {% if contratista_seleccionado == 'sin_contratista' %}active{% endif %}">
+            Directos
+        </a>
+    </div>
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">Nómina de Trabajadores y Contratistas</h3>
+        <span class="badge badge-lt-gray">{{ usuarios|length }} registros · Solo lectura</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>RUT</th>
+                    <th>Nombre completo</th>
+                    <th>Teléfono</th>
+                    <th>Rol</th>
+                    <th>Contratista / Grupo</th>
+                    {% if puede_gestionar_trabajadores %}<th class="text-end">Acciones</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in usuarios %}
+                <tr>
+                    <td class="fw-semibold">{{ u.rut }}</td>
+                    <td class="fw-medium">{{ u.first_name }} {{ u.last_name }}</td>
+                    <td class="text-muted">{{ u.telefono|default:"—" }}</td>
+                    <td>
+                        {% if u.rol == 'CONTRATISTA' %}
+                            <span class="badge badge-lt-orange">{{ u.get_rol_display }}</span>
+                        {% else %}
+                            <span class="badge badge-lt-gray">{{ u.get_rol_display }}</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if u.rol == 'CONTRATISTA' %}
+                            <span class="badge badge-lt-green">{{ u.num_trabajadores }} trabajadores a cargo</span>
+                        {% elif u.contratista %}
+                            <span class="badge badge-lt-blue">{{ u.contratista.get_full_name|default:u.contratista.rut }}</span>
+                        {% else %}
+                            <span class="text-muted small">Directo (sin contratista)</span>
+                        {% endif %}
+                    </td>
+                    {% if puede_gestionar_trabajadores %}
+                    <td class="text-end text-nowrap">
+                        <a href="{% url 'imprimir_qr_usuario' u.pk %}" class="btn btn-white btn-sm" title="Imprimir código QR">
+                            <i class="ti ti-qrcode"></i> QR
+                        </a>
+                        <a href="{% url 'editar_trabajador' u.pk %}" class="btn btn-white btn-sm">
+                            <i class="ti ti-edit"></i> Editar
+                        </a>
+                        <a href="{% url 'eliminar_trabajador' u.pk %}" class="btn btn-white btn-sm text-danger">
+                            <i class="ti ti-trash"></i> Eliminar
+                        </a>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% empty %}
+                <tr><td colspan="{% if puede_gestionar_trabajadores %}6{% else %}5{% endif %}" class="text-center text-muted py-4">No hay trabajadores ni contratistas registrados.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,276 @@
+{% extends 'core/base.html' %}
+{% block title %}
+{% if modo == 'termino' %}Terminar Jornada · Asistencia
+{% elif modo == 'editar' %}Asistencia y Atrasos · Jornada en Curso
+{% else %}Iniciar Jornada · Asistencia{% endif %} - AgroKODIT
+{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">
+            Cosecha · Jornada {{ jornada.fecha }} · {{ jornada.cuadrilla.nombre }}
+        </div>
+        <h2 class="page-title">
+            {% if modo == 'termino' %}
+                Registro de Entrada y Salida — Término de Jornada
+            {% elif modo == 'editar' %}
+                Asistencia y Registro de Atrasos
+            {% else %}
+                Toma de Asistencia — Inicio de Jornada
+            {% endif %}
+        </h2>
+    </div>
+    <div>
+        {% if modo == 'termino' %}
+            <span class="badge badge-lt-orange px-3 py-2">Paso final: Confirmar Término</span>
+        {% elif modo == 'editar' %}
+            <span class="badge badge-lt-blue px-3 py-2">Jornada en curso · Atrasos y llegadas</span>
+        {% else %}
+            <span class="badge badge-lt-green px-3 py-2">Paso inicial: Confirmar Inicio</span>
+        {% endif %}
+    </div>
+</div>
+
+<div class="alert ak-alert mb-3 d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2">
+    <div class="small">
+        {% if modo == 'termino' %}
+            Marca quién estuvo <strong>presente</strong> y verifica su hora de entrada y salida. Las <strong>horas trabajadas se calculan automáticamente</strong> al confirmar el término.
+        {% elif modo == 'editar' %}
+            Marca la casilla de los trabajadores que llegaron después del inicio y registra sus <strong>minutos de atraso</strong> sin cerrar la jornada.
+        {% else %}
+            Marca la casilla de los trabajadores <strong>presentes</strong> de la cuadrilla <strong>{{ jornada.cuadrilla.nombre }}</strong> y presiona <strong>Confirmar Inicio</strong>.
+        {% endif %}
+    </div>
+    <button type="button" class="btn btn-white btn-sm flex-shrink-0" id="btnMarcarHoraActual" data-hora="{{ hora_actual }}">
+        <i class="ti ti-clock"></i>
+        {% if modo == 'termino' %}Aplicar {{ hora_actual }} a salidas{% else %}Aplicar {{ hora_actual }} a entradas{% endif %}
+    </button>
+</div>
+
+<div class="card">
+    <form method="POST">
+        {% csrf_token %}
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th style="width: 150px;">
+                            <div class="form-check m-0 d-flex align-items-center gap-2">
+                                <input class="form-check-input" type="checkbox" id="checkTodosPresentes">
+                                <label class="form-check-label small fw-semibold" for="checkTodosPresentes">Presente</label>
+                            </div>
+                        </th>
+                        <th>Trabajador</th>
+                        <th>RUT</th>
+                        <th style="width: 145px;">Hora Entrada</th>
+                        {% if modo == 'termino' %}
+                        <th style="width: 145px;">Hora Salida</th>
+                        {% endif %}
+                        <th style="width: 125px;">Atraso (min)</th>
+                        {% if modo == 'termino' %}
+                        <th style="width: 135px;">Horas (Auto)</th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                {% for item in trabajadores_ctx %}
+                <tr data-asist-row="{{ item.trabajador.id }}" class="{% if not item.presente %}opacity-75{% endif %}">
+                    <td>
+                        <div class="form-check form-switch m-0 d-flex align-items-center gap-2">
+                            <input
+                                class="form-check-input js-check-presente"
+                                type="checkbox"
+                                role="switch"
+                                id="presente_{{ item.trabajador.id }}"
+                                name="presente_{{ item.trabajador.id }}"
+                                value="1"
+                                {% if item.presente %}checked{% endif %}
+                            >
+                            <label class="form-check-label small fw-medium js-label-presente" for="presente_{{ item.trabajador.id }}">
+                                {% if item.presente %}Presente{% else %}Ausente{% endif %}
+                            </label>
+                        </div>
+                    </td>
+                    <td class="fw-medium">{{ item.trabajador.get_full_name|default:item.trabajador.rut }}</td>
+                    <td class="text-muted small">{{ item.trabajador.rut }}</td>
+                    <td>
+                        <input
+                            type="time"
+                            name="hora_{{ item.trabajador.id }}"
+                            class="form-control form-control-sm js-hora-entrada js-campo-asist"
+                            value="{{ item.hora_llegada|default:'' }}"
+                            {% if not item.presente %}disabled{% endif %}
+                        >
+                    </td>
+                    {% if modo == 'termino' %}
+                    <td>
+                        <input
+                            type="time"
+                            name="hora_salida_{{ item.trabajador.id }}"
+                            class="form-control form-control-sm js-hora-salida js-campo-asist"
+                            value="{{ item.hora_salida|default:'' }}"
+                            {% if not item.presente %}disabled{% endif %}
+                        >
+                    </td>
+                    {% endif %}
+                    <td>
+                        <input
+                            type="number"
+                            name="atraso_{{ item.trabajador.id }}"
+                            class="form-control form-control-sm js-atraso js-campo-asist"
+                            min="0"
+                            value="{{ item.atraso_minutos }}"
+                            {% if not item.presente %}disabled{% endif %}
+                        >
+                    </td>
+                    {% if modo == 'termino' %}
+                    <td>
+                        <span class="badge badge-lt-green js-horas-auto">
+                            {% if item.presente %}{{ item.horas_trabajadas }} h{% else %}0.0 h{% endif %}
+                        </span>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="{% if modo == 'termino' %}7{% else %}5{% endif %}" class="text-center text-muted py-4">
+                        No hay trabajadores asignados a esta cuadrilla.
+                    </td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="card-body border-top d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-color: var(--tblr-border-color) !important;">
+            <a href="{% url 'detalle_jornada' jornada.pk %}" class="btn btn-white">
+                <i class="ti ti-arrow-left"></i> Volver
+            </a>
+            {% if modo == 'termino' %}
+                <button type="submit" class="btn btn-accent">
+                    <i class="ti ti-flag-check"></i> Confirmar Término
+                </button>
+            {% elif modo == 'editar' %}
+                <button type="submit" class="btn btn-primary">
+                    <i class="ti ti-device-floppy"></i> Guardar Asistencia
+                </button>
+            {% else %}
+                <button type="submit" class="btn btn-primary">
+                    <i class="ti ti-player-play"></i> Confirmar Inicio
+                </button>
+            {% endif %}
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const modo = "{{ modo }}";
+    const btnHora = document.getElementById('btnMarcarHoraActual');
+    const horaChile = btnHora ? btnHora.getAttribute('data-hora') : '';
+    const checkTodos = document.getElementById('checkTodosPresentes');
+    const filas = Array.from(document.querySelectorAll('[data-asist-row]'));
+
+    function recalcularFila(row) {
+        const check = row.querySelector('.js-check-presente');
+        const entrada = row.querySelector('.js-hora-entrada');
+        const salida = row.querySelector('.js-hora-salida');
+        const badgeHoras = row.querySelector('.js-horas-auto');
+        if (!badgeHoras) return;
+
+        if (!check || !check.checked || !entrada || !salida || !entrada.value || !salida.value) {
+            badgeHoras.textContent = '0.0 h';
+            badgeHoras.className = 'badge badge-lt-gray js-horas-auto';
+            return;
+        }
+        const [h1, m1] = entrada.value.split(':').map(Number);
+        const [h2, m2] = salida.value.split(':').map(Number);
+        const diff = ((h2 * 60 + m2) - (h1 * 60 + m1)) / 60;
+        if (diff > 0) {
+            badgeHoras.textContent = (Math.round(diff * 10) / 10).toFixed(1) + ' h';
+            badgeHoras.className = 'badge badge-lt-green js-horas-auto';
+        } else {
+            badgeHoras.textContent = '0.0 h';
+            badgeHoras.className = 'badge badge-lt-red js-horas-auto';
+        }
+    }
+
+    function actualizarEstadoFila(row, autollenarHora) {
+        const check = row.querySelector('.js-check-presente');
+        const label = row.querySelector('.js-label-presente');
+        const campos = row.querySelectorAll('.js-campo-asist');
+        const ent = row.querySelector('.js-hora-entrada');
+        const sal = row.querySelector('.js-hora-salida');
+        const presente = check && check.checked;
+
+        if (label) {
+            label.textContent = presente ? 'Presente' : 'Ausente';
+            label.classList.toggle('text-muted', !presente);
+        }
+        row.classList.toggle('opacity-75', !presente);
+        campos.forEach(function(el) { el.disabled = !presente; });
+
+        if (presente && autollenarHora && horaChile) {
+            if (ent && !ent.value) ent.value = horaChile;
+            if (modo === 'termino' && sal && !sal.value) sal.value = horaChile;
+        }
+        recalcularFila(row);
+    }
+
+    function sincronizarCheckTodos() {
+        if (!checkTodos || filas.length === 0) return;
+        const checks = filas.map(function(r) { return r.querySelector('.js-check-presente'); });
+        checkTodos.checked = checks.every(function(c) { return c && c.checked; });
+    }
+
+    filas.forEach(function(row) {
+        const check = row.querySelector('.js-check-presente');
+        const ent = row.querySelector('.js-hora-entrada');
+        const sal = row.querySelector('.js-hora-salida');
+
+        if (check) {
+            check.addEventListener('change', function() {
+                actualizarEstadoFila(row, true);
+                sincronizarCheckTodos();
+            });
+        }
+        if (ent) ent.addEventListener('change', function() { recalcularFila(row); });
+        if (sal) sal.addEventListener('change', function() { recalcularFila(row); });
+
+        actualizarEstadoFila(row, false);
+    });
+    sincronizarCheckTodos();
+
+    if (checkTodos) {
+        checkTodos.addEventListener('change', function() {
+            filas.forEach(function(row) {
+                const check = row.querySelector('.js-check-presente');
+                if (check) {
+                    check.checked = checkTodos.checked;
+                    actualizarEstadoFila(row, true);
+                }
+            });
+        });
+    }
+
+    if (btnHora) {
+        btnHora.addEventListener('click', function() {
+            filas.forEach(function(row) {
+                const check = row.querySelector('.js-check-presente');
+                if (check && check.checked) {
+                    const target = modo === 'termino'
+                        ? row.querySelector('.js-hora-salida')
+                        : row.querySelector('.js-hora-entrada');
+                    if (target) {
+                        target.value = horaChile;
+                        recalcularFila(row);
+                    }
+                }
+            });
+        });
+    }
+});
+</script>
+{% endblock %}

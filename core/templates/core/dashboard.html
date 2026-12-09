@@ -1,0 +1,234 @@
+{% extends 'core/base.html' %}
+{% load static %}
+{% block title %}Dashboard - AgroKODIT{% endblock %}
+
+{% block content %}
+<!-- Page Header -->
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">Panel Gerencial · {{ user.get_rol_display }}</div>
+        <h2 class="page-title">Dashboard</h2>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <a href="{% url 'reportes' %}" class="btn btn-white">
+            <i class="ti ti-chart-bar"></i> Ver reportes
+        </a>
+        {% if es_gerente_rrhh %}
+            <a href="{% url 'crear_empleado' %}" class="btn btn-primary">
+                <i class="ti ti-plus"></i> Nuevo empleado
+            </a>
+        {% else %}
+            <a href="{% url 'crear_jornada' %}" class="btn btn-primary">
+                <i class="ti ti-player-play"></i> Nueva jornada
+            </a>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Tarjeta de Bienvenida + Accesos Rápidos según el Gerente -->
+<div class="row g-3 mb-3">
+    <div class="col-lg-8">
+        <div class="card welcome-card h-100">
+            <div class="card-body welcome-banner-bg d-flex flex-column justify-content-between" style="background-image: url('{% static 'core/img/ilustraciones/banner_cabecera_1600x220.svg' %}');">
+                <div>
+                    <h3 class="fw-semibold mb-1" style="font-size: 1.15rem;">
+                        Bienvenido de vuelta, {{ user.first_name|default:user.rut }}
+                    </h3>
+                    {% if temporada_activa %}
+                        <p class="text-muted mb-3">
+                            Temporada activa: <strong style="color: var(--tblr-text-main);">{{ temporada_activa.nombre }}</strong>
+                            ({{ temporada_activa.fecha_inicio }} al {{ temporada_activa.fecha_fin }}).
+                        </p>
+                    {% else %}
+                        <p class="text-muted mb-3">No hay una temporada de cosecha activa configurada.</p>
+                    {% endif %}
+                </div>
+                <div class="row g-3 pt-2">
+                    <div class="col-6 col-sm-4">
+                        <div class="subheader mb-1">Jornadas hoy</div>
+                        <div class="d-flex align-items-baseline gap-2">
+                            <span class="fw-bold fs-4">{{ jornadas_hoy }}</span>
+                            <span class="badge badge-lt-green">Activas</span>
+                        </div>
+                        <div class="progress mt-2" style="height: 4px; background-color: var(--tblr-border-color);">
+                            <div class="progress-bar" style="width: {% if jornadas_hoy > 0 %}100%{% else %}15%{% endif %}; background-color: var(--tblr-primary);"></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-sm-4">
+                        <div class="subheader mb-1">Contratos vigentes</div>
+                        <div class="d-flex align-items-baseline gap-2">
+                            <span class="fw-bold fs-4">{{ total_contratos_vigentes }}</span>
+                            <span class="text-muted small">activos</span>
+                        </div>
+                        <div class="progress mt-2" style="height: 4px; background-color: var(--tblr-border-color);">
+                            <div class="progress-bar" style="width: 85%; background-color: var(--tblr-accent);"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-header">
+                <h3 class="card-title">Accesos rápidos</h3>
+            </div>
+            <div class="card-body d-flex flex-column gap-2">
+                {% if es_gerente_rrhh %}
+                    <a href="{% url 'lista_empleados' %}" class="btn btn-white justify-content-start">
+                        <i class="ti ti-briefcase" style="color: var(--tblr-primary);"></i> Gestionar Empleados
+                    </a>
+                    <a href="{% url 'lista_trabajadores' %}" class="btn btn-white justify-content-start">
+                        <i class="ti ti-users" style="color: var(--tblr-primary);"></i> Trabajadores y Contratistas
+                    </a>
+                    <a href="{% url 'lista_contratos' %}" class="btn btn-white justify-content-start">
+                        <i class="ti ti-file-text" style="color: var(--tblr-primary);"></i> Gestión de Contratos
+                    </a>
+                {% elif es_gerente_campo %}
+                    <a href="{% url 'campo' %}" class="btn btn-white justify-content-start">
+                        <i class="ti ti-map-2" style="color: var(--tblr-primary);"></i> Predios, Huertos y Cuarteles
+                    </a>
+                    <a href="{% url 'lista_labores' %}" class="btn btn-white justify-content-start">
+                        <i class="ti ti-tool" style="color: var(--tblr-primary);"></i> Gestión de Labores
+                    </a>
+                    <a href="{% url 'lista_jornadas' %}" class="btn btn-white justify-content-start">
+                        <i class="ti ti-clipboard-check" style="color: var(--tblr-primary);"></i> Control de Jornadas
+                    </a>
+                {% else %}
+                    <a href="{% url 'lista_empleados' %}" class="btn btn-white justify-content-start">
+                        <i class="ti ti-briefcase" style="color: var(--tblr-primary);"></i> Gestionar Empleados
+                    </a>
+                    <a href="{% url 'lista_trabajadores' %}" class="btn btn-white justify-content-start">
+                        <i class="ti ti-users" style="color: var(--tblr-primary);"></i> Trabajadores y Contratistas
+                    </a>
+                    <a href="{% url 'campo' %}" class="btn btn-white justify-content-start">
+                        <i class="ti ti-map-2" style="color: var(--tblr-primary);"></i> Gestionar Campo
+                    </a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 4 Tarjetas KPI adaptadas al perfil gerencial -->
+<div class="row g-3 mb-4">
+    {% if es_gerente_rrhh %}
+        <div class="col-sm-6 col-lg-3">
+            <a href="{% url 'lista_empleados' %}" class="text-decoration-none">
+                <div class="card"><div class="card-body d-flex align-items-center gap-3 py-3">
+                    <span class="ak-stat-icon soft"><img src="{% static 'core/img/iconos/svg/usuarios_roles.svg' %}" alt="Empleados"></span>
+                    <div><div class="fw-semibold" style="color: var(--tblr-text-main);">{{ total_empleados }} Empleados</div><div class="text-muted small">Planta RRHH y Campo</div></div>
+                </div></div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <a href="{% url 'lista_trabajadores' %}" class="text-decoration-none">
+                <div class="card"><div class="card-body d-flex align-items-center gap-3 py-3">
+                    <span class="ak-stat-icon soft"><img src="{% static 'core/img/iconos/svg/jefe_cuadrilla.svg' %}" alt="Contratistas"></span>
+                    <div><div class="fw-semibold" style="color: var(--tblr-text-main);">{{ total_contratistas }} Contratistas</div><div class="text-muted small">Empresas externas</div></div>
+                </div></div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <a href="{% url 'lista_trabajadores' %}" class="text-decoration-none">
+                <div class="card"><div class="card-body d-flex align-items-center gap-3 py-3">
+                    <span class="ak-stat-icon soft"><img src="{% static 'core/img/iconos/svg/trabajador.svg' %}" alt="Trabajadores"></span>
+                    <div><div class="fw-semibold" style="color: var(--tblr-text-main);">{{ total_trabajadores }} Trabajadores</div><div class="text-muted small">Personal de cosecha</div></div>
+                </div></div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <a href="{% url 'lista_contratos' %}" class="text-decoration-none">
+                <div class="card"><div class="card-body d-flex align-items-center gap-3 py-3">
+                    <span class="ak-stat-icon soft"><img src="{% static 'core/img/iconos/svg/asistencia.svg' %}" alt="Contratos"></span>
+                    <div><div class="fw-semibold" style="color: var(--tblr-text-main);">{{ total_contratos_vigentes }} Contratos</div><div class="text-muted small">Vigentes en sistema</div></div>
+                </div></div>
+            </a>
+        </div>
+    {% else %}
+        <div class="col-sm-6 col-lg-3">
+            <a href="{% url 'campo' %}" class="text-decoration-none">
+                <div class="card"><div class="card-body d-flex align-items-center gap-3 py-3">
+                    <span class="ak-stat-icon soft"><img src="{% static 'core/img/iconos/svg/predio.svg' %}" alt="Predios"></span>
+                    <div><div class="fw-semibold" style="color: var(--tblr-text-main);">{{ total_predios }} Predios</div><div class="text-muted small">Infraestructura agrícola</div></div>
+                </div></div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <a href="{% url 'campo' %}" class="text-decoration-none">
+                <div class="card"><div class="card-body d-flex align-items-center gap-3 py-3">
+                    <span class="ak-stat-icon soft"><img src="{% static 'core/img/iconos/svg/huerto.svg' %}" alt="Huertos"></span>
+                    <div><div class="fw-semibold" style="color: var(--tblr-text-main);">{{ total_huertos }} Huertos</div><div class="text-muted small">{{ total_cuarteles }} cuarteles activos</div></div>
+                </div></div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <a href="{% url 'lista_jornadas' %}" class="text-decoration-none">
+                <div class="card"><div class="card-body d-flex align-items-center gap-3 py-3">
+                    <span class="ak-stat-icon soft"><img src="{% static 'core/img/iconos/svg/cosecha.svg' %}" alt="Cuadrillas"></span>
+                    <div><div class="fw-semibold" style="color: var(--tblr-text-main);">{{ total_cuadrillas }} Cuadrillas</div><div class="text-muted small">{{ total_trabajadores }} trabajadores activos</div></div>
+                </div></div>
+            </a>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <a href="{% url 'reportes' %}" class="text-decoration-none">
+                <div class="card"><div class="card-body d-flex align-items-center gap-3 py-3">
+                    <span class="ak-stat-icon soft"><img src="{% static 'core/img/iconos/svg/reportes.svg' %}" alt="Reportes"></span>
+                    <div><div class="fw-semibold" style="color: var(--tblr-text-main);">Reportes</div><div class="text-muted small">Producción y rendimiento</div></div>
+                </div></div>
+            </a>
+        </div>
+    {% endif %}
+</div>
+
+<!-- Tabla compacta de Últimas Jornadas -->
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">Últimas Jornadas</h3>
+        {% if not es_gerente_rrhh %}
+            <a href="{% url 'lista_jornadas' %}" class="btn btn-white btn-sm">Ver todas</a>
+        {% else %}
+            <a href="{% url 'reporte_asistencia' %}" class="btn btn-white btn-sm">Ver reporte asistencia</a>
+        {% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Cuadrilla</th>
+                    <th>Temporada</th>
+                    <th>Cuartel</th>
+                    <th>Estado</th>
+                    {% if not es_gerente_rrhh %}<th class="text-end">Acción</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for j in jornadas_recientes %}
+                <tr>
+                    <td class="fw-medium">{{ j.fecha }}</td>
+                    <td>{{ j.cuadrilla.nombre }}</td>
+                    <td class="text-muted">{{ j.temporada.nombre }}</td>
+                    <td>{{ j.cuartel.nombre|default:"—" }}</td>
+                    <td>
+                        {% if j.estado == 'PENDIENTE' %}<span class="badge badge-lt-yellow">Por iniciar</span>
+                        {% elif j.estado == 'INICIADA' %}<span class="badge badge-lt-green">Iniciada</span>
+                        {% else %}<span class="badge badge-lt-gray">Terminada</span>{% endif %}
+                    </td>
+                    {% if not es_gerente_rrhh %}
+                    <td class="text-end">
+                        <a href="{% url 'detalle_jornada' j.pk %}" class="btn btn-white btn-sm">Ver</a>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-4">No hay jornadas registradas aún.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

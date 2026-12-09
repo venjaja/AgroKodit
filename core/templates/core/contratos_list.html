@@ -1,0 +1,95 @@
+{% extends 'core/base.html' %}
+{% block title %}Contratos - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">RRHH</div>
+        <h2 class="page-title">Gestión de Contratos</h2>
+    </div>
+    <a href="{% url 'crear_contrato' %}" class="btn btn-primary">
+        <i class="ti ti-plus"></i> Nuevo Contrato
+    </a>
+</div>
+
+<!-- Tarjetas Resumen -->
+<div class="row g-3 mb-3">
+    <div class="col-6 col-md-3">
+        <div class="card"><div class="card-body py-3"><div class="subheader">Total Contratos</div><div class="kpi-value mt-1">{{ resumen.total }}</div></div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card"><div class="card-body py-3"><div class="subheader">Vigentes</div><div class="kpi-value mt-1" style="color: var(--tblr-primary);">{{ resumen.vigentes }}</div></div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card"><div class="card-body py-3"><div class="subheader">Empleados / Contratistas</div><div class="kpi-value mt-1">{{ resumen.empleados }} <span class="fs-6 fw-normal text-muted">/ {{ resumen.contratistas }}</span></div></div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card"><div class="card-body py-3"><div class="subheader">Trabajadores</div><div class="kpi-value mt-1">{{ resumen.trabajadores }}</div></div></div>
+    </div>
+</div>
+
+<!-- Filtros por Rol -->
+<div class="ak-filter-bar mb-3">
+    <div class="ak-pill-group">
+        <a href="{% url 'lista_contratos' %}" class="ak-pill-btn {% if not filtro_rol %}active{% endif %}">Todos <span class="ak-pill-count">{{ resumen.total }}</span></a>
+        <a href="{% url 'lista_contratos' %}?rol=EMPLEADOS" class="ak-pill-btn {% if filtro_rol == 'EMPLEADOS' %}active{% endif %}">Empleados <span class="ak-pill-count">{{ resumen.empleados }}</span></a>
+        <a href="{% url 'lista_contratos' %}?rol=CONTRATISTAS" class="ak-pill-btn {% if filtro_rol == 'CONTRATISTAS' %}active{% endif %}">Contratistas <span class="ak-pill-count">{{ resumen.contratistas }}</span></a>
+        <a href="{% url 'lista_contratos' %}?rol=TRABAJADORES" class="ak-pill-btn {% if filtro_rol == 'TRABAJADORES' %}active{% endif %}">Trabajadores <span class="ak-pill-count">{{ resumen.trabajadores }}</span></a>
+    </div>
+</div>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>RUT</th>
+                    <th>Persona</th>
+                    <th>Rol</th>
+                    <th>Contratista</th>
+                    <th>Tipo de Contrato</th>
+                    <th>Vigencia</th>
+                    <th>Estado</th>
+                    <th class="text-end">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in contratos %}
+                <tr>
+                    <td class="fw-semibold">{{ c.usuario.rut }}</td>
+                    <td class="fw-medium">{{ c.usuario.get_full_name|default:c.usuario.rut }}</td>
+                    <td>
+                        {% if c.usuario.rol == 'ADMIN' %}<span class="badge badge-lt-red">{{ c.usuario.get_rol_display }}</span>
+                        {% elif c.usuario.rol == 'GERENTE_RRHH' or c.usuario.rol == 'GERENTE_CAMPO' %}<span class="badge badge-lt-orange">{{ c.usuario.get_rol_display }}</span>
+                        {% elif c.usuario.rol == 'JEFE_RRHH' or c.usuario.rol == 'JEFE_CAMPO' %}<span class="badge badge-lt-blue">{{ c.usuario.get_rol_display }}</span>
+                        {% elif c.usuario.rol == 'EMPLEADO_RRHH' or c.usuario.rol == 'EMPLEADO_CAMPO' %}<span class="badge badge-lt-green">{{ c.usuario.get_rol_display }}</span>
+                        {% elif c.usuario.rol == 'CONTRATISTA' %}<span class="badge badge-lt-yellow">{{ c.usuario.get_rol_display }}</span>
+                        {% else %}<span class="badge badge-lt-gray">{{ c.usuario.get_rol_display }}</span>{% endif %}
+                    </td>
+                    <td class="text-muted">
+                        {% if c.usuario.contratista %}{{ c.usuario.contratista.get_full_name|default:c.usuario.contratista.rut }}{% else %}—{% endif %}
+                    </td>
+                    <td>{{ c.get_tipo_contrato_display }}</td>
+                    <td class="text-muted small">
+                        {{ c.fecha_inicio }} {% if c.fecha_termino %}al {{ c.fecha_termino }}{% else %}· Indefinido{% endif %}
+                    </td>
+                    <td>
+                        {% if c.estado == 'VIGENTE' %}<span class="badge badge-lt-green">Vigente</span>
+                        {% elif c.estado == 'POR_VENCER' %}<span class="badge badge-lt-yellow">Por Vencer</span>
+                        {% else %}<span class="badge badge-lt-gray">Finalizado</span>{% endif %}
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <a href="{% url 'editar_contrato' c.pk %}" class="btn btn-white btn-sm">Editar</a>
+                        <a href="{% url 'eliminar_contrato' c.pk %}" class="btn btn-white btn-sm text-danger">Eliminar</a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="8" class="text-center text-muted py-4">No hay contratos registrados.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

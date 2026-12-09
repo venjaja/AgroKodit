@@ -1,0 +1,94 @@
+{% extends 'core/base.html' %}
+{% block title %}Mi Panel - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2">
+    <div>
+        <div class="page-pretitle">Espacio Personal · Solo Consulta</div>
+        <h2 class="page-title">Mi Panel de Trabajador</h2>
+    </div>
+    <span class="badge badge-lt-blue px-3 py-2">RUT: {{ user.rut }}</span>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-md-4">
+        <div class="card h-100">
+            <div class="card-header"><h3 class="card-title">Mi Asistencia Hoy</h3></div>
+            <div class="card-body">
+                {% if asistencia_hoy %}
+                    <div class="mb-2">
+                        {% if asistencia_hoy.estado == 'PRESENTE' %}<span class="badge badge-lt-green px-2 py-1">Presente</span>
+                        {% elif asistencia_hoy.estado == 'AUSENTE' %}<span class="badge badge-lt-red px-2 py-1">Ausente</span>
+                        {% else %}<span class="badge badge-lt-yellow px-2 py-1">Justificado</span>{% endif %}
+                    </div>
+                    {% if asistencia_hoy.hora_llegada %}<p class="small mb-1"><strong>Entrada:</strong> {{ asistencia_hoy.hora_llegada }}</p>{% endif %}
+                    {% if asistencia_hoy.hora_salida %}<p class="small mb-1"><strong>Salida:</strong> {{ asistencia_hoy.hora_salida }}</p>{% endif %}
+                    {% if cuartel_hoy %}<p class="small mb-1"><strong>Cuartel:</strong> {{ cuartel_hoy.nombre }}</p>{% endif %}
+                    <p class="small mb-0"><strong>Horas trabajadas:</strong> {{ asistencia_hoy.horas_trabajadas }} h</p>
+                {% else %}
+                    <p class="text-muted small mb-0">No se ha registrado asistencia para hoy.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card h-100">
+            <div class="card-header"><h3 class="card-title">Mi Cosecha Acumulada</h3></div>
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center py-2 border-bottom" style="border-color: var(--tblr-border-color) !important;">
+                    <span class="text-muted">Capachos (4,5 kg c/u)</span>
+                    <strong class="fs-5" style="color: var(--tblr-primary);">{{ mi_produccion.total_capachos|default:"0" }} cap.</strong>
+                </div>
+                <div class="d-flex justify-content-between align-items-center py-2">
+                    <span class="text-muted">Kilos totales</span>
+                    <strong>{{ mi_produccion.total_kilos|default:"0" }} kg</strong>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card h-100">
+            <div class="card-header"><h3 class="card-title">Mi Rendimiento Individual</h3></div>
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center py-2 border-bottom" style="border-color: var(--tblr-border-color) !important;">
+                    <span class="text-muted">Rendimiento promedio</span>
+                    <strong class="fs-5" style="color: var(--tblr-primary);">{{ rendimiento_personal }} kg/hr</strong>
+                </div>
+                <div class="d-flex justify-content-between align-items-center py-2">
+                    <span class="text-muted">Ritmo / Horas acumuladas</span>
+                    <strong>{{ capachos_por_hora }} cap/hr · {{ total_horas }} hrs</strong>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h3 class="card-title">Historial de Asistencia Reciente</h3></div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Fecha</th><th>Cuartel</th><th>Estado</th><th>Entrada</th><th>Salida</th><th>Horas</th></tr></thead>
+            <tbody>
+            {% for a in historial_asistencia %}
+            <tr>
+                <td class="fw-medium">{{ a.jornada.fecha }}</td>
+                <td class="text-muted">{{ a.jornada.cuartel.nombre|default:"—" }}</td>
+                <td>
+                    {% if a.estado == 'PRESENTE' %}<span class="badge badge-lt-green">Presente</span>
+                    {% elif a.estado == 'AUSENTE' %}<span class="badge badge-lt-red">Ausente</span>
+                    {% else %}<span class="badge badge-lt-yellow">Justificado</span>{% endif %}
+                </td>
+                <td class="text-muted">{{ a.hora_llegada|default:"—" }}</td>
+                <td class="text-muted">{{ a.hora_salida|default:"—" }}</td>
+                <td>{{ a.horas_trabajadas }} h</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="text-muted text-center py-4">Sin historial de asistencia aún.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

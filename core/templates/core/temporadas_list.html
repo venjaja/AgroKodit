@@ -1,0 +1,48 @@
+{% extends 'core/base.html' %}
+{% block title %}Temporadas - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">Cosecha</div>
+        <h2 class="page-title">Temporadas de Cosecha</h2>
+    </div>
+    <a href="{% url 'crear_temporada' %}" class="btn btn-primary">
+        <i class="ti ti-plus"></i> Nueva Temporada
+    </a>
+</div>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Fecha Inicio</th>
+                    <th>Fecha Término</th>
+                    <th>Estado</th>
+                    <th class="text-end">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in temporadas %}
+                <tr>
+                    <td class="fw-medium">{{ t.nombre }}</td>
+                    <td class="text-muted">{{ t.fecha_inicio }}</td>
+                    <td class="text-muted">{{ t.fecha_fin }}</td>
+                    <td>
+                        {% if t.activa %}<span class="badge badge-lt-green">Activa</span>
+                        {% else %}<span class="badge badge-lt-gray">Inactiva</span>{% endif %}
+                    </td>
+                    <td class="text-end">
+                        <a href="{% url 'editar_temporada' t.pk %}" class="btn btn-white btn-sm">Editar</a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-center text-muted py-4">No hay temporadas registradas.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

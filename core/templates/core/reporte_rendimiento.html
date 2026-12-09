@@ -1,0 +1,125 @@
+{% extends 'core/base.html' %}
+{% block title %}Reporte de Rendimiento - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">Reportes</div>
+        <h2 class="page-title">Reporte de Rendimiento Comparativo</h2>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <a href="{% url 'reporte_rendimiento_pdf' %}?desde={{ fecha_desde }}&hasta={{ fecha_hasta }}" class="btn btn-accent btn-sm">
+            <i class="ti ti-file-type-pdf"></i> Exportar PDF
+        </a>
+        <a href="{% url 'reportes' %}" class="btn btn-white btn-sm">
+            <i class="ti ti-arrow-left"></i> Centro de Reportes
+        </a>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body py-3">
+        <form method="GET" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Fecha Desde</label>
+                <input type="date" name="desde" class="form-control form-control-sm" value="{{ fecha_desde }}">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Fecha Hasta</label>
+                <input type="date" name="hasta" class="form-control form-control-sm" value="{{ fecha_hasta }}">
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-primary btn-sm w-100"><i class="ti ti-filter"></i> Filtrar</button>
+            </div>
+            {% if fecha_desde or fecha_hasta %}
+            <div class="col-md-2">
+                <a href="{% url 'reporte_rendimiento' %}" class="btn btn-white btn-sm w-100">Limpiar</a>
+            </div>
+            {% endif %}
+        </form>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header"><h3 class="card-title">Rendimiento Individual por Trabajador (Capachos de 4,5 kg y kg/hora)</h3></div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th style="width: 50px;">#</th>
+                    <th>Trabajador</th>
+                    <th>Contratista</th>
+                    <th>Capachos (4,5 kg)</th>
+                    <th>Kilos Totales</th>
+                    <th>Horas Trabajadas</th>
+                    <th>Rendimiento</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for t in por_trabajador %}
+            <tr>
+                <td class="text-muted">{{ forloop.counter }}</td>
+                <td class="fw-medium">{{ t.nombre }}</td>
+                <td class="text-muted">{{ t.contratista }}</td>
+                <td><span class="badge badge-lt-orange">{{ t.capachos }} cap.</span></td>
+                <td>{{ t.kilos }} kg</td>
+                <td>{{ t.horas }} hrs</td>
+                <td>
+                    <span class="badge badge-lt-green px-2 py-1">{{ t.rendimiento }} kg/hr</span>
+                    <span class="text-muted small ms-1">({{ t.capachos_hr }} cap/hr)</span>
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="7" class="text-muted text-center py-3">No hay datos suficientes para calcular rendimiento individual.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-header"><h3 class="card-title">Producción por Contratista</h3></div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Contratista</th><th>Capachos</th><th>Total Kilos</th></tr></thead>
+                    <tbody>
+                    {% for c in por_contratista %}
+                    <tr>
+                        <td class="fw-medium">{{ c.trabajador__contratista__first_name }} {{ c.trabajador__contratista__last_name }}</td>
+                        <td><span class="badge badge-lt-orange">{{ c.total_capachos|default:"0" }} cap.</span></td>
+                        <td class="fw-semibold" style="color: var(--tblr-primary);">{{ c.total_kilos }} kg</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="3" class="text-muted text-center py-3">Sin producción por contratista.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-header"><h3 class="card-title">Producción por Cuadrilla</h3></div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Cuadrilla</th><th>Capachos</th><th>Total Kilos</th></tr></thead>
+                    <tbody>
+                    {% for c in por_cuadrilla %}
+                    <tr>
+                        <td class="fw-medium">{{ c.jornada__cuadrilla__nombre }}</td>
+                        <td><span class="badge badge-lt-orange">{{ c.total_capachos|default:"0" }} cap.</span></td>
+                        <td class="fw-semibold" style="color: var(--tblr-primary);">{{ c.total_kilos }} kg</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="3" class="text-muted text-center py-3">Sin producción por cuadrilla.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

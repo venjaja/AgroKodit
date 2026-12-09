@@ -1,0 +1,294 @@
+{% extends 'core/base.html' %}
+{% load static %}
+{% block title %}Campo — Predios, Huertos y Cuarteles - AgroKODIT{% endblock %}
+
+{% block content %}
+<!-- Page Header -->
+<div class="page-header d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">Infraestructura Agrícola</div>
+        <h2 class="page-title">Gestión de Campo</h2>
+    </div>
+    {% if puede_gestionar_campo %}
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <a href="{% url 'crear_predio' %}" class="btn btn-primary">
+            <i class="ti ti-plus"></i> Nuevo Predio
+        </a>
+        <a href="{% url 'crear_huerto' %}" class="btn btn-white">
+            <i class="ti ti-plus"></i> Nuevo Huerto
+        </a>
+        <a href="{% url 'crear_cuartel' %}" class="btn btn-white">
+            <i class="ti ti-plus"></i> Nuevo Cuartel
+        </a>
+    </div>
+    {% else %}
+    <span class="badge badge-lt-blue px-3 py-2">
+        <i class="ti ti-eye me-1"></i> Modo solo consulta
+    </span>
+    {% endif %}
+</div>
+
+<!-- Tarjetas Resumen de Campo -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body d-flex align-items-center gap-3 py-3">
+                <span class="ak-stat-icon soft">
+                    <img src="{% static 'core/img/iconos/svg/predio.svg' %}" alt="Predios">
+                </span>
+                <div>
+                    <div class="subheader">Predios</div>
+                    <div class="d-flex align-items-baseline gap-2">
+                        <span class="fw-bold fs-4">{{ predios|length }}</span>
+                        <span class="text-muted small">{{ total_ha_predios }} Ha totales</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body d-flex align-items-center gap-3 py-3">
+                <span class="ak-stat-icon soft">
+                    <img src="{% static 'core/img/iconos/svg/huerto.svg' %}" alt="Huertos">
+                </span>
+                <div>
+                    <div class="subheader">Huertos</div>
+                    <div class="d-flex align-items-baseline gap-2">
+                        <span class="fw-bold fs-4">{{ huertos|length }}</span>
+                        <span class="text-muted small">{{ total_ha_huertos }} Ha totales</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-body d-flex align-items-center gap-3 py-3">
+                <span class="ak-stat-icon soft">
+                    <img src="{% static 'core/img/iconos/svg/cuartel.svg' %}" alt="Cuarteles">
+                </span>
+                <div>
+                    <div class="subheader">Cuarteles</div>
+                    <div class="d-flex align-items-baseline gap-2">
+                        <span class="fw-bold fs-4">{{ cuarteles|length }}</span>
+                        <span class="text-muted small">{{ total_ha_cuarteles }} Ha totales</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Barra de filtro rápido y búsqueda -->
+<div class="ak-filter-bar">
+    <div class="ak-pill-group" role="tablist" aria-label="Filtrar secciones de campo">
+        <button type="button" class="ak-pill-btn active" data-campo-filter="todos">
+            Todos
+        </button>
+        <button type="button" class="ak-pill-btn" data-campo-filter="predios">
+            Predios <span class="ak-pill-count">{{ predios|length }}</span>
+        </button>
+        <button type="button" class="ak-pill-btn" data-campo-filter="huertos">
+            Huertos <span class="ak-pill-count">{{ huertos|length }}</span>
+        </button>
+        <button type="button" class="ak-pill-btn" data-campo-filter="cuarteles">
+            Cuarteles <span class="ak-pill-count">{{ cuarteles|length }}</span>
+        </button>
+    </div>
+
+    <div style="min-width: 240px; max-width: 320px; width: 100%;">
+        <div class="input-group input-group-sm">
+            <span class="input-group-text" style="background-color: var(--tblr-input-bg); border-color: var(--tblr-border-strong); color: var(--tblr-text-muted);">
+                <i class="ti ti-search"></i>
+            </span>
+            <input type="text" id="campoSearchInput" class="form-control" placeholder="Buscar predio, huerto, variedad...">
+        </div>
+    </div>
+</div>
+
+<!-- ==================== SECCIÓN 1: PREDIOS ==================== -->
+<div class="card mb-4" data-campo-section="predios">
+    <div class="card-header">
+        <div class="d-flex align-items-center gap-2">
+            <img src="{% static 'core/img/iconos/svg/predio.svg' %}" alt="" style="width: 22px; height: 22px;">
+            <h3 class="card-title">Predios</h3>
+            <span class="badge badge-lt-green">{{ predios|length }}</span>
+        </div>
+        {% if puede_gestionar_campo %}
+        <a href="{% url 'crear_predio' %}" class="btn btn-primary btn-sm">
+            <i class="ti ti-plus"></i> Nuevo Predio
+        </a>
+        {% endif %}
+    </div>
+    {% if predios %}
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Nombre del Predio</th>
+                    <th>Ubicación</th>
+                    <th>Superficie</th>
+                    <th>Huertos Asociados</th>
+                    {% if puede_gestionar_campo %}<th class="text-end">Acciones</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in predios %}
+                <tr data-campo-row>
+                    <td class="text-muted">#{{ p.id }}</td>
+                    <td class="fw-semibold">{{ p.nombre }}</td>
+                    <td class="text-muted">
+                        <i class="ti ti-map-pin me-1"></i>{{ p.ubicacion }}
+                    </td>
+                    <td><span class="badge badge-lt-green">{{ p.superficie_ha }} Ha</span></td>
+                    <td><span class="badge badge-lt-gray">{{ p.num_huertos }} huertos</span></td>
+                    {% if puede_gestionar_campo %}
+                    <td class="text-end text-nowrap">
+                        <a href="{% url 'editar_predio' p.pk %}" class="btn btn-white btn-sm">
+                            <i class="ti ti-edit"></i> Modificar
+                        </a>
+                        <a href="{% url 'eliminar_predio' p.pk %}" class="btn btn-white btn-sm text-danger">
+                            <i class="ti ti-trash"></i> Eliminar
+                        </a>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="ak-empty-state">
+        <img src="{% static 'core/img/ilustraciones/vacio_sin_registros.svg' %}" alt="Sin registros">
+        <p class="text-muted mb-3">Aún no hay predios registrados en el sistema.</p>
+        {% if puede_gestionar_campo %}<a href="{% url 'crear_predio' %}" class="btn btn-primary btn-sm"><i class="ti ti-plus"></i> Registrar primer predio</a>{% endif %}
+    </div>
+    {% endif %}
+</div>
+
+<!-- ==================== SECCIÓN 2: HUERTOS ==================== -->
+<div class="card mb-4" data-campo-section="huertos">
+    <div class="card-header">
+        <div class="d-flex align-items-center gap-2">
+            <img src="{% static 'core/img/iconos/svg/huerto.svg' %}" alt="" style="width: 22px; height: 22px;">
+            <h3 class="card-title">Huertos</h3>
+            <span class="badge badge-lt-green">{{ huertos|length }}</span>
+        </div>
+        {% if puede_gestionar_campo %}
+        <a href="{% url 'crear_huerto' %}" class="btn btn-primary btn-sm">
+            <i class="ti ti-plus"></i> Nuevo Huerto
+        </a>
+        {% endif %}
+    </div>
+    {% if huertos %}
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Nombre del Huerto</th>
+                    <th>Predio</th>
+                    <th>Tipo de Fruta</th>
+                    <th>Superficie</th>
+                    <th>Cuarteles</th>
+                    {% if puede_gestionar_campo %}<th class="text-end">Acciones</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for h in huertos %}
+                <tr data-campo-row>
+                    <td class="text-muted">#{{ h.id }}</td>
+                    <td class="fw-semibold">{{ h.nombre }}</td>
+                    <td>{{ h.predio.nombre }}</td>
+                    <td><span class="badge badge-lt-orange">{{ h.tipo_fruta }}</span></td>
+                    <td><span class="badge badge-lt-green">{{ h.superficie_ha }} Ha</span></td>
+                    <td><span class="badge badge-lt-gray">{{ h.num_cuarteles }} cuarteles</span></td>
+                    {% if puede_gestionar_campo %}
+                    <td class="text-end text-nowrap">
+                        <a href="{% url 'editar_huerto' h.pk %}" class="btn btn-white btn-sm">
+                            <i class="ti ti-edit"></i> Modificar
+                        </a>
+                        <a href="{% url 'eliminar_huerto' h.pk %}" class="btn btn-white btn-sm text-danger">
+                            <i class="ti ti-trash"></i> Eliminar
+                        </a>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="ak-empty-state">
+        <img src="{% static 'core/img/ilustraciones/vacio_sin_registros.svg' %}" alt="Sin registros">
+        <p class="text-muted mb-3">Aún no hay huertos registrados.</p>
+        {% if puede_gestionar_campo %}<a href="{% url 'crear_huerto' %}" class="btn btn-primary btn-sm"><i class="ti ti-plus"></i> Registrar primer huerto</a>{% endif %}
+    </div>
+    {% endif %}
+</div>
+
+<!-- ==================== SECCIÓN 3: CUARTELES ==================== -->
+<div class="card" data-campo-section="cuarteles">
+    <div class="card-header">
+        <div class="d-flex align-items-center gap-2">
+            <img src="{% static 'core/img/iconos/svg/cuartel.svg' %}" alt="" style="width: 22px; height: 22px;">
+            <h3 class="card-title">Cuarteles</h3>
+            <span class="badge badge-lt-green">{{ cuarteles|length }}</span>
+        </div>
+        {% if puede_gestionar_campo %}
+        <a href="{% url 'crear_cuartel' %}" class="btn btn-primary btn-sm">
+            <i class="ti ti-plus"></i> Nuevo Cuartel
+        </a>
+        {% endif %}
+    </div>
+    {% if cuarteles %}
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Nombre del Cuartel</th>
+                    <th>Huerto</th>
+                    <th>Predio</th>
+                    <th>Variedad de Fruta</th>
+                    <th>Superficie</th>
+                    {% if puede_gestionar_campo %}<th class="text-end">Acciones</th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in cuarteles %}
+                <tr data-campo-row>
+                    <td class="text-muted">#{{ c.id }}</td>
+                    <td class="fw-semibold">{{ c.nombre }}</td>
+                    <td>{{ c.huerto.nombre }}</td>
+                    <td class="text-muted">{{ c.huerto.predio.nombre }}</td>
+                    <td><span class="badge badge-lt-blue">{{ c.variedad_fruta }}</span></td>
+                    <td><span class="badge badge-lt-green">{{ c.superficie_ha }} Ha</span></td>
+                    {% if puede_gestionar_campo %}
+                    <td class="text-end text-nowrap">
+                        <a href="{% url 'editar_cuartel' c.pk %}" class="btn btn-white btn-sm">
+                            <i class="ti ti-edit"></i> Modificar
+                        </a>
+                        <a href="{% url 'eliminar_cuartel' c.pk %}" class="btn btn-white btn-sm text-danger">
+                            <i class="ti ti-trash"></i> Eliminar
+                        </a>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="ak-empty-state">
+        <img src="{% static 'core/img/ilustraciones/vacio_sin_registros.svg' %}" alt="Sin registros">
+        <p class="text-muted mb-3">Aún no hay cuarteles registrados.</p>
+        {% if puede_gestionar_campo %}<a href="{% url 'crear_cuartel' %}" class="btn btn-primary btn-sm"><i class="ti ti-plus"></i> Registrar primer cuartel</a>{% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

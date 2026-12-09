@@ -1,0 +1,48 @@
+{% extends 'core/base.html' %}
+{% block title %}Cuadrillas - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">RRHH</div>
+        <h2 class="page-title">Gestión de Cuadrillas</h2>
+    </div>
+    <a href="{% url 'crear_cuadrilla' %}" class="btn btn-primary">
+        <i class="ti ti-plus"></i> Nueva Cuadrilla
+    </a>
+</div>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Nombre</th>
+                    <th>Jefe a Cargo</th>
+                    <th>Trabajadores Integrados</th>
+                    <th class="text-end">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in cuadrillas %}
+                <tr>
+                    <td class="text-muted">#{{ c.id }}</td>
+                    <td class="fw-medium">{{ c.nombre }}</td>
+                    <td>{{ c.jefe_cuadrilla.get_full_name|default:c.jefe_cuadrilla.rut }}</td>
+                    <td>
+                        <span class="badge badge-lt-green">{{ c.trabajadores.count }} trabajadores</span>
+                    </td>
+                    <td class="text-end">
+                        <a href="{% url 'editar_cuadrilla' c.pk %}" class="btn btn-white btn-sm">Editar</a>
+                        <a href="{% url 'eliminar_cuadrilla' c.pk %}" class="btn btn-white btn-sm text-danger">Eliminar</a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-center text-muted py-4">No hay cuadrillas registradas.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

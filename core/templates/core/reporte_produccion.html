@@ -1,0 +1,91 @@
+{% extends 'core/base.html' %}
+{% block title %}Reporte de Producción - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">Reportes</div>
+        <h2 class="page-title">Reporte de Producción</h2>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <a href="{% url 'reporte_produccion_pdf' %}?desde={{ fecha_desde }}&hasta={{ fecha_hasta }}" class="btn btn-accent btn-sm">
+            <i class="ti ti-file-type-pdf"></i> Exportar PDF
+        </a>
+        <a href="{% url 'reportes' %}" class="btn btn-white btn-sm">
+            <i class="ti ti-arrow-left"></i> Centro de Reportes
+        </a>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body py-3">
+        <form method="GET" class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Fecha Desde</label>
+                <input type="date" name="desde" class="form-control form-control-sm" value="{{ fecha_desde }}">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Fecha Hasta</label>
+                <input type="date" name="hasta" class="form-control form-control-sm" value="{{ fecha_hasta }}">
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-primary btn-sm w-100"><i class="ti ti-filter"></i> Filtrar</button>
+            </div>
+            {% if fecha_desde or fecha_hasta %}
+            <div class="col-md-2">
+                <a href="{% url 'reporte_produccion' %}" class="btn btn-white btn-sm w-100">Limpiar</a>
+            </div>
+            {% endif %}
+        </form>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-md-4"><div class="card"><div class="card-body py-3"><div class="subheader">Total Capachos (4,5 kg c/u)</div><div class="kpi-value mt-1" style="color: var(--tblr-primary);">{{ totales.total_capachos|default:"0" }}</div></div></div></div>
+    <div class="col-md-4"><div class="card"><div class="card-body py-3"><div class="subheader">Total Kilos Cosechados</div><div class="kpi-value mt-1">{{ totales.total_kilos|default:"0" }} kg</div></div></div></div>
+    <div class="col-md-4"><div class="card"><div class="card-body py-3"><div class="subheader">Equivalencia Estándar</div><div class="kpi-value mt-1">4,5 kg <span class="fs-6 fw-normal text-muted">/ capacho</span></div></div></div></div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header"><h3 class="card-title">Distribución por Cuartel</h3></div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Cuartel</th><th>Fruta / Variedad</th><th>Capachos (4,5 kg)</th><th>Kilos Totales</th></tr></thead>
+            <tbody>
+            {% for c in por_cuartel %}
+            <tr>
+                <td class="fw-medium">{{ c.cuartel__nombre }}</td>
+                <td class="text-muted">{{ c.cuartel__huerto__tipo_fruta }} · {{ c.cuartel__variedad_fruta }}</td>
+                <td><span class="badge badge-lt-orange">{{ c.capachos|default:"0" }} cap.</span></td>
+                <td class="fw-semibold" style="color: var(--tblr-primary);">{{ c.kilos }} kg</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" class="text-muted text-center py-3">No hay registros de producción en el período.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h3 class="card-title">Detalle de Registros de Cosecha Individual (Capachos de 4,5 kg)</h3></div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Fecha</th><th>Trabajador</th><th>Cuartel</th><th>Capachos</th><th>Kilos Totales</th></tr></thead>
+            <tbody>
+            {% for p in producciones %}
+            <tr>
+                <td class="text-muted">{{ p.jornada.fecha }}</td>
+                <td class="fw-medium">{{ p.trabajador.get_full_name|default:p.trabajador.rut }}</td>
+                <td>{{ p.cuartel.nombre }}</td>
+                <td><span class="badge badge-lt-orange">{{ p.capachos }} cap.</span></td>
+                <td class="fw-semibold" style="color: var(--tblr-primary);">{{ p.kilos }} kg</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" class="text-muted text-center py-3">No hay registros de cosecha para mostrar.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

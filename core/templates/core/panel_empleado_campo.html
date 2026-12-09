@@ -1,0 +1,83 @@
+{% extends 'core/base.html' %}
+{% load static %}
+{% block title %}Mis Tareas - Empleado de Campo - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2">
+    <div>
+        <div class="page-pretitle">Campo · {{ user.get_rol_display }}</div>
+        <h2 class="page-title">Mis Tareas y Labores Asignadas</h2>
+    </div>
+    <span class="badge badge-lt-green px-3 py-2">{{ labores_directas|length }} labores asignadas</span>
+</div>
+
+{% if temporada_activa %}
+<div class="alert ak-alert mb-4">
+    <strong>Temporada activa:</strong> {{ temporada_activa.nombre }} ({{ temporada_activa.fecha_inicio }} al {{ temporada_activa.fecha_fin }})
+    {% if mi_contrato %}
+        &middot; <strong>Contrato:</strong> {{ mi_contrato.get_tipo_contrato_display }} ({{ mi_contrato.get_estado_display }})
+    {% endif %}
+</div>
+{% endif %}
+
+<!-- Labores asignadas directamente desde Gestión de Labores -->
+<div class="row g-3 mb-4">
+    {% for asig in labores_directas %}
+    <div class="col-md-6 col-lg-4">
+        <div class="card h-100">
+            <div class="card-header py-3">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="ak-labor-icon"><i class="ti ti-checklist"></i></span>
+                    <div>
+                        <h3 class="card-title">{{ asig.labor.nombre }}</h3>
+                        <span class="text-muted" style="font-size: 0.72rem;">Asignada el {{ asig.fecha_asignacion|date:"d/m/Y H:i" }}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="card-body">
+                {% if asig.labor.descripcion %}
+                    <p class="text-muted small mb-2">{{ asig.labor.descripcion }}</p>
+                {% endif %}
+                {% if asig.cuartel %}
+                    <div class="p-2 px-3 rounded" style="background-color: var(--tblr-primary-lt); color: var(--tblr-primary);">
+                        <div class="small fw-semibold"><i class="ti ti-map-pin"></i> {{ asig.cuartel.nombre }}</div>
+                        <div style="font-size: 0.74rem;">{{ asig.cuartel.huerto.nombre }} · {{ asig.cuartel.huerto.predio.nombre }} ({{ asig.cuartel.variedad_fruta }})</div>
+                    </div>
+                {% else %}
+                    <span class="badge badge-lt-gray">Labor general (sin cuartel específico)</span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% empty %}
+    <div class="col-12">
+        <div class="card">
+            <div class="ak-empty-state">
+                <img src="{% static 'core/img/ilustraciones/vacio_sin_registros.svg' %}" alt="Sin tareas">
+                <p class="text-muted mb-0">No tienes labores asignadas actualmente. Tu Jefe de Campo te asignará tus tareas aquí.</p>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+{% if labores_jornada %}
+<div class="card">
+    <div class="card-header"><h3 class="card-title">Tareas Recientes en Jornadas</h3></div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Fecha</th><th>Labor</th><th>Cuartel</th></tr></thead>
+            <tbody>
+            {% for l in labores_jornada %}
+            <tr>
+                <td class="text-muted">{{ l.jornada.fecha }}</td>
+                <td class="fw-medium">{{ l.labor.nombre }}</td>
+                <td><span class="badge badge-lt-blue">{{ l.cuartel.nombre }}</span></td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
