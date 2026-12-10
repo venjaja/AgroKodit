@@ -19,6 +19,7 @@ db.sqlite3-journal
 staticfiles/
 media/
 *.log
+respaldo_local.json
 
 # IDEs / Sistema
 .vscode/

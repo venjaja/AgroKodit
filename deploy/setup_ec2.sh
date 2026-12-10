@@ -28,8 +28,10 @@ fi
 echo "==> [3/6] Ejecutando migraciones en RDS MySQL..."
 python manage.py migrate --noinput
 
-echo "==> [4/6] Recolectando archivos estáticos..."
+echo "==> [4/6] Recolectando archivos estáticos y ajustando permisos para Nginx..."
 python manage.py collectstatic --noinput
+sudo chmod o+rx "$(dirname "$APP_DIR")" "$APP_DIR"
+sudo chmod -R a+rX "$APP_DIR/staticfiles"
 
 echo "==> [5/6] Configurando servicio systemd (Gunicorn)..."
 sudo cp deploy/gunicorn.service /etc/systemd/system/agrokodit.service

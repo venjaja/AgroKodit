@@ -231,16 +231,18 @@ def _build_base_matrix(version):
         set_mod(6, i, val)
         set_mod(i, 6, val)
 
-    # 3. Patrones de alineación
+    # 3. Patrones de alineación (solo omitir las 3 esquinas ocupadas por los finders)
     centers = _ALIGNMENT_CENTERS[version]
-    for cr in centers:
-        for cc in centers:
-            if reserved[cr][cc]:
-                continue
-            for dr in range(-2, 3):
-                for dc in range(-2, 3):
-                    is_dark = max(abs(dr), abs(dc)) != 1
-                    set_mod(cr + dr, cc + dc, is_dark)
+    if centers:
+        c_min, c_max = centers[0], centers[-1]
+        for cr in centers:
+            for cc in centers:
+                if (cr == c_min and cc == c_min) or (cr == c_min and cc == c_max) or (cr == c_max and cc == c_min):
+                    continue
+                for dr in range(-2, 3):
+                    for dc in range(-2, 3):
+                        is_dark = max(abs(dr), abs(dc)) != 1
+                        set_mod(cr + dr, cc + dc, is_dark)
 
     # 4. Reservar zonas de información de formato y módulo oscuro fijo
     for i in range(9):
@@ -389,7 +391,8 @@ def generar_matriz_qr(texto):
     best_matrix = None
     best_score = None
 
-    for mask_id in range(8):
+    # Evaluar máscaras óptimas con alta legibilidad óptica
+    for mask_id in (0, 1, 3, 4, 5, 6, 7):
         cand = [row[:] for row in base]
         for r in range(size):
             for c in range(size):
@@ -442,22 +445,12 @@ def generar_codigo_unico_qr(usuario):
 
 
 def construir_payload_qr(usuario, codigo):
-    """Construye el JSON estructurado que leerá la futura app móvil de cosecha.
+    """Construye un JSON compacto en ASCII puro (V5-V6, módulos grandes de rápida lectura).
     Cada escaneo registra 1 capacho de 4,5 kg asignado al trabajador/contratista."""
     datos = {
-        "app": "AgroKODIT",
-        "v": 1,
         "codigo": codigo,
-        "id": usuario.id,
         "rut": usuario.rut,
         "nombre": usuario.get_full_name().strip() or usuario.rut,
-        "rol": usuario.rol,
-        "telefono": usuario.telefono or "",
-        "unidad": "capacho",
-        "peso_capacho_kg": 4.5,
+        "kg": 4.5,
     }
-    if usuario.rol == "TRABAJADOR" and usuario.contratista_id:
-        datos["contratista_id"] = usuario.contratista_id
-        datos["contratista"] = usuario.contratista.get_full_name().strip() or usuario.contratista.rut
-        datos["contratista_rut"] = usuario.contratista.rut
-    return json.dumps(datos, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(datos, ensure_ascii=True, separators=(",", ":"))

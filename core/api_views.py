@@ -323,7 +323,9 @@ def api_jornadas(request):
         presentes=Count('asistencias', filter=Q(asistencias__estado='PRESENTE'), distinct=True),
     ).order_by('-fecha', '-id')[:30]
 
-    cuadrillas = Cuadrilla.objects.select_related('jefe_cuadrilla').annotate(
+    cuadrillas = Cuadrilla.objects.select_related('jefe_cuadrilla').prefetch_related(
+        'trabajadores'
+    ).annotate(
         num_trabajadores=Count('trabajadores')
     ).order_by('nombre')
     cuarteles = Cuartel.objects.select_related('huerto', 'huerto__predio').order_by('huerto__predio__nombre', 'nombre')
@@ -356,6 +358,14 @@ def api_jornadas(request):
                 'id': c.id,
                 'nombre': str(c),
                 'num_trabajadores': c.num_trabajadores,
+                'trabajadores': [
+                    {
+                        'trabajador_id': t.id,
+                        'nombre': t.get_full_name().strip() or t.rut,
+                        'rut': t.rut,
+                    }
+                    for t in c.trabajadores.all().order_by('first_name', 'last_name')
+                ],
             }
             for c in cuadrillas
         ],
@@ -538,10 +548,11 @@ def api_escanear_qr_capacho(request, jornada_pk):
     jornada = Jornada.objects.select_related('cuadrilla', 'cuartel').filter(pk=jornada_pk).first()
     if not jornada:
         return JsonResponse({'error': 'Jornada no encontrada.'}, status=404)
-    if jornada.estado != 'INICIADA':
-        return JsonResponse({'error': 'Solo puedes escanear capachos en una jornada INICIADA.'}, status=400)
 
     body = _leer_json(request)
+    es_sync_offline = bool(body.get('offline_sync', False))
+    if jornada.estado != 'INICIADA' and not es_sync_offline:
+        return JsonResponse({'error': 'Solo puedes escanear capachos en una jornada INICIADA.'}, status=400)
     qr_raw = (body.get('qr_raw') or '').strip()
     if not qr_raw:
         return JsonResponse({'error': 'Código QR vacío.'}, status=400)
