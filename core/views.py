@@ -217,8 +217,8 @@ def dashboard_view(request):
         return _redirigir_por_rol(request.user)
 
     temporada_activa = Temporada.objects.filter(activa=True).first()
-    jornadas_hoy = Jornada.objects.filter(fecha=timezone.now().date()).count()
-    jornadas_recientes = Jornada.objects.select_related('cuadrilla', 'temporada', 'cuartel').order_by('-fecha')[:5]
+    jornadas_activas = Jornada.objects.filter(estado='INICIADA').count()
+    jornadas_recientes = Jornada.objects.select_related('cuadrilla', 'temporada', 'cuartel').order_by('-fecha', '-id')[:5]
 
     context = {
         'total_predios': Predio.objects.count(),
@@ -230,7 +230,8 @@ def dashboard_view(request):
         'total_contratos_vigentes': Contrato.objects.filter(estado='VIGENTE').count(),
         'total_cuadrillas': Cuadrilla.objects.count(),
         'temporada_activa': temporada_activa,
-        'jornadas_hoy': jornadas_hoy,
+        'jornadas_activas': jornadas_activas,
+        'jornadas_hoy': jornadas_activas,
         'jornadas_recientes': jornadas_recientes,
         'es_gerente_rrhh': request.user.rol == 'GERENTE_RRHH' and not request.user.is_superuser,
         'es_gerente_campo': request.user.rol == 'GERENTE_CAMPO' and not request.user.is_superuser,

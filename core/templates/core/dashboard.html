@@ -45,13 +45,17 @@
                 </div>
                 <div class="row g-3 pt-2">
                     <div class="col-6 col-sm-4">
-                        <div class="subheader mb-1">Jornadas hoy</div>
+                        <div class="subheader mb-1">Jornadas activas</div>
                         <div class="d-flex align-items-baseline gap-2">
-                            <span class="fw-bold fs-4">{{ jornadas_hoy }}</span>
-                            <span class="badge badge-lt-green">Activas</span>
+                            <span class="fw-bold fs-4">{{ jornadas_activas }}</span>
+                            {% if jornadas_activas > 0 %}
+                                <span class="badge badge-lt-green">En curso</span>
+                            {% else %}
+                                <span class="badge badge-lt-gray">Sin activas</span>
+                            {% endif %}
                         </div>
                         <div class="progress mt-2" style="height: 4px; background-color: var(--tblr-border-color);">
-                            <div class="progress-bar" style="width: {% if jornadas_hoy > 0 %}100%{% else %}15%{% endif %}; background-color: var(--tblr-primary);"></div>
+                            <div class="progress-bar" style="width: {% if jornadas_activas > 0 %}100%{% else %}0%{% endif %}; background-color: var(--tblr-primary);"></div>
                         </div>
                     </div>
                     <div class="col-6 col-sm-4">
