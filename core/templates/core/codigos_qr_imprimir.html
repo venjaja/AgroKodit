@@ -6,14 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ titulo_impresion }} - AgroKODIT</title>
     <link rel="icon" type="image/svg+xml" href="{% static 'core/img/favicon/favicon.svg' %}">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css">
     <style>
         body {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background: #F4F6F3;
             color: #0F1F17;
             margin: 0;
@@ -22,7 +19,7 @@
         .ak-print-toolbar {
             background: #0F3F22;
             color: #FFFFFF;
-            padding: 0.85rem 1.5rem;
+            padding: 0.8rem 1.5rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -31,108 +28,38 @@
             position: sticky;
             top: 0;
             z-index: 100;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
         }
         .ak-print-sheet {
-            max-width: 960px;
+            max-width: 900px;
             margin: 1.5rem auto 2.5rem;
             padding: 0 1rem;
         }
-        .ak-badge-grid {
+        .ak-qr-grid {
             display: grid;
-            grid-template-columns: {% if es_individual %}minmax(300px, 380px){% else %}repeat(2, 1fr){% endif %};
-            gap: 1.1rem;
+            grid-template-columns: {% if es_individual %}260px{% else %}repeat(3, 1fr){% endif %};
+            gap: 1rem;
             justify-content: center;
         }
-        .ak-credencial {
+        .ak-qr-tile {
             background: #FFFFFF;
-            border: 1.5px dashed #B5C2B8;
-            border-radius: 12px;
-            overflow: hidden;
+            border: 1px dashed #B5C2B8;
+            border-radius: 8px;
+            padding: {% if es_individual %}14px{% else %}10px{% endif %};
+            display: flex;
+            align-items: center;
+            justify-content: center;
             break-inside: avoid;
             page-break-inside: avoid;
-            box-shadow: 0 2px 6px rgba(15, 31, 23, 0.06);
         }
-        .ak-credencial-head {
-            background: #0F3F22;
-            color: #FFFFFF;
-            padding: 0.65rem 1rem;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            border-bottom: 3px solid #EA580C;
+        .ak-qr-svg {
+            width: {% if es_individual %}220px{% else %}175px{% endif %};
+            height: {% if es_individual %}220px{% else %}175px{% endif %};
+            display: block;
         }
-        .ak-credencial-head img {
-            height: 22px;
-        }
-        .ak-credencial-role {
-            font-size: 0.7rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.06em;
-            background: rgba(255, 255, 255, 0.16);
-            padding: 0.2rem 0.55rem;
-            border-radius: 999px;
-        }
-        .ak-credencial-body {
-            padding: 1rem;
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-        }
-        {% if es_individual %}
-        .ak-credencial-body {
-            flex-direction: column;
-            text-align: center;
-            padding: 1.35rem 1.25rem;
-        }
-        {% endif %}
-        .ak-credencial-qr {
-            width: {% if es_individual %}210px{% else %}136px{% endif %};
-            height: {% if es_individual %}210px{% else %}136px{% endif %};
-            flex-shrink: 0;
-            background: #FFFFFF;
-            border: 1px solid #D9E2DB;
-            border-radius: 8px;
-            padding: 4px;
-        }
-        .ak-credencial-qr svg {
+        .ak-qr-svg svg {
             width: 100%;
             height: 100%;
             display: block;
-        }
-        .ak-credencial-info {
-            min-width: 0;
-            flex: 1;
-        }
-        .ak-credencial-name {
-            font-size: {% if es_individual %}1.2rem{% else %}1rem{% endif %};
-            font-weight: 700;
-            line-height: 1.2;
-            color: #0F1F17;
-            margin-bottom: 0.25rem;
-        }
-        .ak-credencial-rut {
-            font-size: 0.9rem;
-            font-weight: 600;
-            color: #17592F;
-            margin-bottom: 0.45rem;
-        }
-        .ak-credencial-meta {
-            font-size: 0.78rem;
-            color: #3B4C42;
-            line-height: 1.45;
-        }
-        .ak-credencial-foot {
-            background: #F4F6F3;
-            border-top: 1px solid #E2E8E3;
-            padding: 0.4rem 1rem;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            font-size: 0.7rem;
-            color: #3B4C42;
-            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         }
 
         @media print {
@@ -142,8 +69,6 @@
             }
             body {
                 background: #FFFFFF !important;
-                -webkit-print-color-adjust: exact !important;
-                print-color-adjust: exact !important;
             }
             .ak-print-toolbar {
                 display: none !important;
@@ -153,11 +78,8 @@
                 margin: 0;
                 padding: 0;
             }
-            .ak-badge-grid {
-                gap: 8mm;
-            }
-            .ak-credencial {
-                box-shadow: none;
+            .ak-qr-grid {
+                gap: 6mm;
             }
         }
     </style>
@@ -165,15 +87,12 @@
 <body>
     <div class="ak-print-toolbar">
         <div class="d-flex align-items-center gap-3">
-            <img src="{% static 'core/img/logos/logo_horizontal_negativo.svg' %}" alt="AgroKODIT" style="height: 28px;">
-            <div>
-                <div class="fw-semibold">{{ titulo_impresion }}</div>
-                <div class="small" style="opacity: 0.85;">Departamento de RRHH · Credenciales QR listas para impresión y escaneo en cosecha</div>
-            </div>
+            <img src="{% static 'core/img/logos/logo_horizontal_negativo.svg' %}" alt="AgroKODIT" style="height: 26px;">
+            <span class="fw-semibold">{{ titulo_impresion }}</span>
         </div>
         <div class="d-flex align-items-center gap-2">
             <a href="{% url 'lista_codigos_qr' %}" class="btn btn-outline-light btn-sm">
-                <i class="ti ti-arrow-left"></i> Volver a Códigos QR
+                <i class="ti ti-arrow-left"></i> Volver
             </a>
             <button type="button" class="btn btn-warning btn-sm fw-semibold" onclick="window.print()">
                 <i class="ti ti-printer"></i> Imprimir / Guardar PDF
@@ -182,38 +101,11 @@
     </div>
 
     <div class="ak-print-sheet">
-        <div class="ak-badge-grid">
+        <div class="ak-qr-grid">
             {% for qr in items %}
-            <div class="ak-credencial">
-                <div class="ak-credencial-head">
-                    <img src="{% static 'core/img/logos/logo_horizontal_negativo.svg' %}" alt="AgroKODIT">
-                    <span class="ak-credencial-role">{{ qr.usuario.get_rol_display }}</span>
-                </div>
-                <div class="ak-credencial-body">
-                    <div class="ak-credencial-qr">
-                        {{ qr.svg_qr|safe }}
-                    </div>
-                    <div class="ak-credencial-info">
-                        <div class="ak-credencial-name">{{ qr.usuario.get_full_name|default:qr.usuario.rut }}</div>
-                        <div class="ak-credencial-rut">RUT: {{ qr.usuario.rut }}</div>
-                        <div class="ak-credencial-meta">
-                            {% if qr.usuario.contratista %}
-                                <div><strong>Contratista:</strong> {{ qr.usuario.contratista.get_full_name|default:qr.usuario.contratista.rut }}</div>
-                            {% elif qr.usuario.rol == 'CONTRATISTA' %}
-                                <div><strong>Tipo:</strong> Contratista de cuadrilla</div>
-                            {% else %}
-                                <div><strong>Tipo:</strong> Trabajador directo</div>
-                            {% endif %}
-                            {% if qr.usuario.telefono %}
-                                <div><strong>Tel:</strong> {{ qr.usuario.telefono }}</div>
-                            {% endif %}
-                            <div class="mt-1"><strong>Fundo:</strong> AgroKodit</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="ak-credencial-foot">
-                    <span>{{ qr.codigo }}</span>
-                    <span>1 ESCANEO = 1 CAPACHO (4,5 KG)</span>
+            <div class="ak-qr-tile">
+                <div class="ak-qr-svg">
+                    {{ qr.svg_qr|safe }}
                 </div>
             </div>
             {% endfor %}
