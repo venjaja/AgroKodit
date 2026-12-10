@@ -257,7 +257,7 @@ def api_resumen(request):
 
     if user.rol == 'EMPLEADO_CAMPO':
         labores = AsignacionEmpleadoLabor.objects.filter(
-            empleado=user
+            empleado=user, completada=False
         ).select_related('labor', 'cuartel', 'cuartel__huerto')
         data['mis_labores'] = [
             {
@@ -309,6 +309,33 @@ def api_resumen(request):
         }
 
     return JsonResponse(data)
+
+
+@csrf_exempt
+@api_auth_requerida(roles_permitidos=ROLES_ESCANER_QR)
+def api_terminar_labor(request, pk):
+    """Permite al empleado de campo marcar su labor asignada como terminada desde la app móvil."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Método no permitido.'}, status=405)
+
+    asignacion = AsignacionEmpleadoLabor.objects.select_related('labor').filter(pk=pk).first()
+    if not asignacion:
+        return JsonResponse({'error': 'Labor asignada no encontrada.'}, status=404)
+
+    user = request.api_user
+    es_dueno = (asignacion.empleado_id == user.id)
+    es_jefe_o_sup = user.is_superuser or user.rol in ROLES_COSECHA_TERRENO
+    if not (es_dueno or es_jefe_o_sup):
+        return JsonResponse({'error': 'No puedes finalizar la labor de otro empleado.'}, status=403)
+
+    asignacion.completada = True
+    asignacion.fecha_termino = timezone.now()
+    asignacion.save(update_fields=['completada', 'fecha_termino'])
+
+    return JsonResponse({
+        'ok': True,
+        'mensaje': f'Labor "{asignacion.labor.nombre}" marcada como terminada.',
+    })
 
 
 # =====================================================================

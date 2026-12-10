@@ -7,7 +7,7 @@ from django.contrib.auth import login, logout, authenticate, update_session_auth
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q, Sum, Count, Avg
+from django.db.models import Q, Sum, Count, Avg, Prefetch
 from django.utils import timezone
 
 from .models import (
@@ -1005,16 +1005,18 @@ def editar_temporada(request, pk):
 @login_required
 @rol_requerido(roles_permitidos=ROLES_COSECHA_TERRENO)
 def lista_labores(request):
+    activas_qs = AsignacionEmpleadoLabor.objects.filter(completada=False).select_related(
+        'empleado', 'cuartel', 'cuartel__huerto'
+    )
     labores = Labor.objects.prefetch_related(
-        'empleados_asignados__empleado',
-        'empleados_asignados__cuartel',
-        'empleados_asignados__cuartel__huerto',
+        Prefetch('empleados_asignados', queryset=activas_qs, to_attr='asignaciones_activas')
     ).all()
     # Las labores se asignan a los EmpleadoCampo
     empleados = Usuario.objects.filter(rol='EMPLEADO_CAMPO').order_by('first_name', 'last_name')
     cuarteles = Cuartel.objects.select_related('huerto', 'huerto__predio').all().order_by('nombre')
 
-    total_asignaciones = AsignacionEmpleadoLabor.objects.count()
+    total_asignaciones = AsignacionEmpleadoLabor.objects.filter(completada=False).count()
+    total_completadas = AsignacionEmpleadoLabor.objects.filter(completada=True).count()
     labores_con_cuartel = labores.filter(requiere_cuartel=True).count()
 
     return render(request, 'core/labores_list.html', {
@@ -1022,6 +1024,7 @@ def lista_labores(request):
         'empleados': empleados,
         'cuarteles': cuarteles,
         'total_asignaciones': total_asignaciones,
+        'total_completadas': total_completadas,
         'labores_con_cuartel': labores_con_cuartel,
     })
 
@@ -1072,7 +1075,7 @@ def asignar_empleado_labor(request, pk):
             cuartel = get_object_or_404(Cuartel, pk=int(cuartel_id))
 
         existe = AsignacionEmpleadoLabor.objects.filter(
-            labor=labor, empleado=empleado, cuartel=cuartel
+            labor=labor, empleado=empleado, cuartel=cuartel, completada=False
         ).exists()
         if existe:
             messages.info(request, f'{empleado.get_full_name() or empleado.rut} ya está asignado a "{labor.nombre}".')
@@ -1112,6 +1115,49 @@ def eliminar_labor(request, pk):
         return redirect('lista_labores')
     return render(request, 'core/confirmar_eliminar.html', {
         'objeto': labor, 'tipo': 'labor', 'url_cancelar': 'lista_labores'
+    })
+
+
+@login_required
+@rol_requerido(roles_permitidos=['ADMIN', 'GERENTE_CAMPO', 'JEFE_CAMPO', 'EMPLEADO_CAMPO'])
+def historial_labores(request):
+    """Historial de labores completadas con empleado que la realizó y día en que la completó."""
+    es_empleado_campo = (request.user.rol == 'EMPLEADO_CAMPO' and not request.user.is_superuser)
+
+    qs = AsignacionEmpleadoLabor.objects.filter(completada=True).select_related(
+        'labor', 'empleado', 'cuartel', 'cuartel__huerto', 'cuartel__huerto__predio'
+    ).order_by('-fecha_termino', '-fecha_asignacion')
+
+    if es_empleado_campo:
+        qs = qs.filter(empleado=request.user)
+
+    empleado_id = request.GET.get('empleado', '').strip()
+    labor_id = request.GET.get('labor', '').strip()
+    fecha_desde = request.GET.get('desde', '').strip()
+    fecha_hasta = request.GET.get('hasta', '').strip()
+
+    if not es_empleado_campo and empleado_id.isdigit():
+        qs = qs.filter(empleado_id=int(empleado_id))
+    if labor_id.isdigit():
+        qs = qs.filter(labor_id=int(labor_id))
+    if fecha_desde:
+        qs = qs.filter(fecha_termino__date__gte=fecha_desde)
+    if fecha_hasta:
+        qs = qs.filter(fecha_termino__date__lte=fecha_hasta)
+
+    empleados_campo = Usuario.objects.filter(rol='EMPLEADO_CAMPO').order_by('first_name', 'last_name')
+    labores_cat = Labor.objects.all().order_by('nombre')
+
+    return render(request, 'core/labores_historial.html', {
+        'historial': qs,
+        'empleados_campo': empleados_campo,
+        'labores_cat': labores_cat,
+        'es_empleado_campo': es_empleado_campo,
+        'filtro_empleado': empleado_id,
+        'filtro_labor': labor_id,
+        'fecha_desde': fecha_desde,
+        'fecha_hasta': fecha_hasta,
+        'total_registros': qs.count(),
     })
 
 
@@ -1474,10 +1520,14 @@ def eliminar_observacion(request, pk):
 @login_required
 @rol_requerido(roles_permitidos=['EMPLEADO_CAMPO', 'JEFE_CAMPO', 'GERENTE_CAMPO', 'ADMIN'])
 def panel_empleado_campo(request):
-    """Muestra al EmpleadoCampo todas las tareas y labores asignadas (directas y por jornada)."""
+    """Muestra al EmpleadoCampo sus labores activas pendientes con botón para marcarlas como terminadas."""
     labores_directas = AsignacionEmpleadoLabor.objects.filter(
-        empleado=request.user
+        empleado=request.user, completada=False
     ).select_related('labor', 'cuartel', 'cuartel__huerto', 'cuartel__huerto__predio')
+
+    mis_completadas_count = AsignacionEmpleadoLabor.objects.filter(
+        empleado=request.user, completada=True
+    ).count()
 
     labores_jornada = AsignacionLabor.objects.filter(
         trabajador=request.user
@@ -1488,10 +1538,37 @@ def panel_empleado_campo(request):
 
     return render(request, 'core/panel_empleado_campo.html', {
         'labores_directas': labores_directas,
+        'mis_completadas_count': mis_completadas_count,
         'labores_jornada': labores_jornada,
         'temporada_activa': temporada_activa,
         'mi_contrato': mi_contrato,
     })
+
+
+@login_required
+@rol_requerido(roles_permitidos=['EMPLEADO_CAMPO', 'JEFE_CAMPO', 'GERENTE_CAMPO', 'ADMIN'])
+def terminar_labor_empleado(request, pk):
+    """Marca una labor asignada como terminada: la quita de Labores activas y la envía al Historial."""
+    asignacion = get_object_or_404(AsignacionEmpleadoLabor, pk=pk)
+    es_dueno = (asignacion.empleado_id == request.user.id)
+    es_jefe_o_sup = request.user.is_superuser or request.user.rol in ROLES_COSECHA_TERRENO
+
+    if not (es_dueno or es_jefe_o_sup):
+        messages.warning(request, 'No tienes permisos para finalizar la labor de otro empleado.')
+        return redirect('panel_empleado_campo')
+
+    if request.method == 'POST':
+        asignacion.completada = True
+        asignacion.fecha_termino = timezone.now()
+        asignacion.save(update_fields=['completada', 'fecha_termino'])
+        messages.success(
+            request,
+            f'Labor "{asignacion.labor.nombre}" marcada como terminada y registrada en el historial.',
+        )
+
+    if request.user.rol == 'EMPLEADO_CAMPO' and not request.user.is_superuser:
+        return redirect('panel_empleado_campo')
+    return redirect('lista_labores')
 
 
 # =====================================================================

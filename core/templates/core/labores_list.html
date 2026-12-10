@@ -9,9 +9,14 @@
         <div class="page-pretitle">Cosecha · Asignación de Responsables</div>
         <h2 class="page-title">Gestión de Labores</h2>
     </div>
-    <a href="{% url 'crear_labor' %}" class="btn btn-primary">
-        <i class="ti ti-plus"></i> Nueva Labor
-    </a>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <a href="{% url 'historial_labores' %}" class="btn btn-white">
+            <i class="ti ti-history"></i> Historial de Labores ({{ total_completadas }})
+        </a>
+        <a href="{% url 'crear_labor' %}" class="btn btn-primary">
+            <i class="ti ti-plus"></i> Nueva Labor
+        </a>
+    </div>
 </div>
 
 <!-- Tarjetas Resumen compactas (estilo Campo) -->
@@ -175,16 +180,16 @@
                     </button>
                 </form>
 
-                <!-- Empleados asignados dentro de la card -->
+                <!-- Empleados asignados activos dentro de la card (al terminar pasan al historial) -->
                 <div class="pt-2 border-top mt-auto" style="border-color: var(--tblr-border-color) !important;">
                     <div class="d-flex align-items-center justify-content-between mb-1">
                         <span class="subheader">Empleados asignados</span>
-                        <span class="badge badge-lt-green">{{ labor.empleados_asignados.all|length }}</span>
+                        <span class="badge badge-lt-green">{{ labor.asignaciones_activas|length }}</span>
                     </div>
 
-                    {% if labor.empleados_asignados.all %}
+                    {% if labor.asignaciones_activas %}
                     <div class="ak-assigned-list">
-                        {% for asig in labor.empleados_asignados.all %}
+                        {% for asig in labor.asignaciones_activas %}
                         <div class="ak-assigned-item">
                             <div class="d-flex align-items-center gap-2 min-w-0">
                                 <span class="ak-assigned-avatar">

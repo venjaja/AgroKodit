@@ -1,0 +1,131 @@
+{% extends 'core/base.html' %}
+{% load static %}
+{% block title %}Historial de Labores - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">Cosecha · Registro Histórico</div>
+        <h2 class="page-title">Historial de Labores Realizadas</h2>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <span class="badge badge-lt-green px-3 py-2">{{ total_registros }} labores completadas</span>
+        {% if es_empleado_campo %}
+            <a href="{% url 'panel_empleado_campo' %}" class="btn btn-white btn-sm">
+                <i class="ti ti-arrow-left"></i> Mis Tareas
+            </a>
+        {% else %}
+            <a href="{% url 'lista_labores' %}" class="btn btn-white btn-sm">
+                <i class="ti ti-arrow-left"></i> Volver a Labores
+            </a>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Filtros -->
+<div class="card mb-3">
+    <div class="card-body py-3">
+        <form method="GET" class="row g-2 align-items-end">
+            {% if not es_empleado_campo %}
+            <div class="col-md-3">
+                <label class="form-label small mb-1">Empleado</label>
+                <select name="empleado" class="form-select form-select-sm">
+                    <option value="">Todos los empleados</option>
+                    {% for e in empleados_campo %}
+                        <option value="{{ e.id }}" {% if filtro_empleado == e.id|stringformat:'s' %}selected{% endif %}>
+                            {{ e.get_full_name|default:e.rut }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div class="col-md-3">
+                <label class="form-label small mb-1">Labor</label>
+                <select name="labor" class="form-select form-select-sm">
+                    <option value="">Todas las labores</option>
+                    {% for l in labores_cat %}
+                        <option value="{{ l.id }}" {% if filtro_labor == l.id|stringformat:'s' %}selected{% endif %}>
+                            {{ l.nombre }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-1">Desde</label>
+                <input type="date" name="desde" class="form-control form-control-sm" value="{{ fecha_desde }}">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-1">Hasta</label>
+                <input type="date" name="hasta" class="form-control form-control-sm" value="{{ fecha_hasta }}">
+            </div>
+            <div class="col-md-2 d-flex gap-1">
+                <button type="submit" class="btn btn-primary btn-sm flex-grow-1">
+                    <i class="ti ti-filter"></i> Filtrar
+                </button>
+                {% if filtro_empleado or filtro_labor or fecha_desde or fecha_hasta %}
+                <a href="{% url 'historial_labores' %}" class="btn btn-white btn-sm" title="Limpiar filtros">
+                    <i class="ti ti-x"></i>
+                </a>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Tabla de historial -->
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">Labores Completadas por Empleado</h3>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Día Realizado</th>
+                    <th>Empleado</th>
+                    <th>Labor</th>
+                    <th>Cuartel / Huerto</th>
+                    <th>Asignada el</th>
+                    <th>Estado</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in historial %}
+                <tr>
+                    <td class="fw-semibold text-nowrap">
+                        <i class="ti ti-calendar-check me-1" style="color: var(--tblr-primary);"></i>
+                        {{ item.fecha_termino|date:"d/m/Y" }}
+                        <div class="text-muted small fw-normal">{{ item.fecha_termino|date:"H:i" }} hrs</div>
+                    </td>
+                    <td>
+                        <div class="fw-medium">{{ item.empleado.get_full_name|default:item.empleado.rut }}</div>
+                        <div class="text-muted small">{{ item.empleado.rut }}</div>
+                    </td>
+                    <td class="fw-semibold">{{ item.labor.nombre }}</td>
+                    <td>
+                        {% if item.cuartel %}
+                            <span class="badge badge-lt-blue"><i class="ti ti-map-pin"></i> {{ item.cuartel.nombre }}</span>
+                            <div class="text-muted small mt-1">{{ item.cuartel.huerto.nombre }} · {{ item.cuartel.variedad_fruta }}</div>
+                        {% else %}
+                            <span class="badge badge-lt-gray">General</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-muted small text-nowrap">{{ item.fecha_asignacion|date:"d/m/Y H:i" }}</td>
+                    <td>
+                        <span class="badge badge-lt-green">
+                            <i class="ti ti-circle-check"></i> Terminada
+                        </span>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-4">
+                        No hay labores completadas que coincidan con el filtro seleccionado.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

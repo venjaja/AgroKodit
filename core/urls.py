@@ -13,6 +13,7 @@ urlpatterns = [
     # --- Paneles por rol ---
     path('jefe-cuadrilla/', views.panel_jefe, name='panel_jefe'),
     path('mi-panel-campo/', views.panel_empleado_campo, name='panel_empleado_campo'),
+    path('mi-panel-campo/labor/<int:pk>/terminar/', views.terminar_labor_empleado, name='terminar_labor_empleado'),
     path('mi-perfil-trabajador/', views.panel_trabajador, name='panel_trabajador'),
     path('mi-panel-contratista/', views.panel_contratista, name='panel_contratista'),
 
@@ -85,6 +86,7 @@ urlpatterns = [
     path('temporadas/nuevo/', views.crear_temporada, name='crear_temporada'),
     path('temporadas/<int:pk>/editar/', views.editar_temporada, name='editar_temporada'),
     path('labores/', views.lista_labores, name='lista_labores'),
+    path('labores/historial/', views.historial_labores, name='historial_labores'),
     path('labores/nuevo/', views.crear_labor, name='crear_labor'),
     path('labores/<int:pk>/asignar/', views.asignar_empleado_labor, name='asignar_empleado_labor'),
     path('labores/asignacion/<int:pk>/quitar/', views.quitar_asignacion_labor, name='quitar_asignacion_labor'),
@@ -121,6 +123,7 @@ urlpatterns = [
     path('api/v1/auth/login/', api_views.api_login, name='api_login'),
     path('api/v1/auth/cambiar-password/', api_views.api_cambiar_password, name='api_cambiar_password'),
     path('api/v1/resumen/', api_views.api_resumen, name='api_resumen'),
+    path('api/v1/labores/<int:pk>/terminar/', api_views.api_terminar_labor, name='api_terminar_labor'),
     path('api/v1/jornadas/', api_views.api_jornadas, name='api_jornadas'),
     path('api/v1/jornadas/crear/', api_views.api_crear_jornada, name='api_crear_jornada'),
     path('api/v1/jornadas/<int:jornada_pk>/asistencia/', api_views.api_asistencia_jornada, name='api_asistencia_jornada'),

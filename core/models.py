@@ -262,6 +262,8 @@ class AsignacionEmpleadoLabor(models.Model):
         verbose_name="Cuartel",
     )
     fecha_asignacion = models.DateTimeField(auto_now_add=True)
+    completada = models.BooleanField(default=False, verbose_name="Completada")
+    fecha_termino = models.DateTimeField(null=True, blank=True, verbose_name="Fecha de término")
 
     def __str__(self):
         base = f"{self.empleado.get_full_name() or self.empleado.rut} → {self.labor.nombre}"

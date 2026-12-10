@@ -8,7 +8,12 @@
         <div class="page-pretitle">Campo · {{ user.get_rol_display }}</div>
         <h2 class="page-title">Mis Tareas y Labores Asignadas</h2>
     </div>
-    <span class="badge badge-lt-green px-3 py-2">{{ labores_directas|length }} labores asignadas</span>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="badge badge-lt-green px-3 py-2">{{ labores_directas|length }} pendientes</span>
+        <a href="{% url 'historial_labores' %}" class="btn btn-white btn-sm">
+            <i class="ti ti-history"></i> Mi Historial ({{ mis_completadas_count }})
+        </a>
+    </div>
 </div>
 
 {% if temporada_activa %}
@@ -34,18 +39,25 @@
                     </div>
                 </div>
             </div>
-            <div class="card-body">
+            <div class="card-body d-flex flex-column">
                 {% if asig.labor.descripcion %}
                     <p class="text-muted small mb-2">{{ asig.labor.descripcion }}</p>
                 {% endif %}
                 {% if asig.cuartel %}
-                    <div class="p-2 px-3 rounded" style="background-color: var(--tblr-primary-lt); color: var(--tblr-primary);">
+                    <div class="p-2 px-3 rounded mb-3" style="background-color: var(--tblr-primary-lt); color: var(--tblr-primary);">
                         <div class="small fw-semibold"><i class="ti ti-map-pin"></i> {{ asig.cuartel.nombre }}</div>
                         <div style="font-size: 0.74rem;">{{ asig.cuartel.huerto.nombre }} · {{ asig.cuartel.huerto.predio.nombre }} ({{ asig.cuartel.variedad_fruta }})</div>
                     </div>
                 {% else %}
-                    <span class="badge badge-lt-gray">Labor general (sin cuartel específico)</span>
+                    <div class="mb-3"><span class="badge badge-lt-gray">Labor general (sin cuartel específico)</span></div>
                 {% endif %}
+
+                <form method="POST" action="{% url 'terminar_labor_empleado' asig.pk %}" class="mt-auto pt-2 border-top" style="border-color: var(--tblr-border-color) !important;">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-primary btn-sm w-100" onclick="return confirm('¿Confirmas que terminaste la labor {{ asig.labor.nombre|escapejs }}?');">
+                        <i class="ti ti-circle-check"></i> Terminar Labor
+                    </button>
+                </form>
             </div>
         </div>
     </div>

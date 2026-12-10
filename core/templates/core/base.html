@@ -159,8 +159,13 @@
                         </a>
                         <ul class="dropdown-menu">
                             <li>
-                                <a class="dropdown-item {% if 'labor' in url_name %}active{% endif %}" href="{% url 'lista_labores' %}">
+                                <a class="dropdown-item {% if url_name == 'lista_labores' or url_name == 'crear_labor' %}active{% endif %}" href="{% url 'lista_labores' %}">
                                     <i class="ti ti-tool"></i> Labores
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item {% if url_name == 'historial_labores' %}active{% endif %}" href="{% url 'historial_labores' %}">
+                                    <i class="ti ti-history"></i> Historial de Labores
                                 </a>
                             </li>
                             {% if user.is_superuser or user.rol == 'ADMIN' or user.rol == 'GERENTE_CAMPO' %}
@@ -206,12 +211,18 @@
                     </li>
                     {% endif %}
 
-                    <!-- EMPLEADO DE CAMPO: Mis Tareas Asignadas -->
+                    <!-- EMPLEADO DE CAMPO: Mis Tareas Asignadas + Mi Historial -->
                     {% if user.rol == 'EMPLEADO_CAMPO' and not user.is_superuser %}
                     <li class="nav-item">
                         <a class="nav-link {% if url_name == 'panel_empleado_campo' %}active{% endif %}" href="{% url 'panel_empleado_campo' %}">
                             <i class="ti ti-checklist nav-icon"></i>
                             <span>Mis Tareas</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if url_name == 'historial_labores' %}active{% endif %}" href="{% url 'historial_labores' %}">
+                            <i class="ti ti-history nav-icon"></i>
+                            <span>Historial de Labores</span>
                         </a>
                     </li>
                     {% endif %}
