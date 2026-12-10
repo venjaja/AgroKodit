@@ -98,8 +98,8 @@ class AsignacionLaborAdmin(admin.ModelAdmin):
 
 @admin.register(Produccion)
 class ProduccionAdmin(admin.ModelAdmin):
-    list_display = ('jornada', 'trabajador', 'cuartel', 'capachos', 'kilos', 'bins')
-    list_filter = ('cuartel',)
+    list_display = ('jornada', 'trabajador', 'cuartel', 'capachos', 'kilos', 'registrado_por')
+    list_filter = ('cuartel', 'registrado_por')
 
 
 @admin.register(ControlCalidad)

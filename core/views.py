@@ -1178,7 +1178,7 @@ def crear_jornada(request):
 def detalle_jornada(request, pk):
     jornada = get_object_or_404(Jornada, pk=pk)
     asistencias = jornada.asistencias.select_related('trabajador').all()
-    producciones = jornada.producciones.select_related('trabajador', 'collera', 'cuartel').all()
+    producciones = jornada.producciones.select_related('trabajador', 'collera', 'cuartel', 'registrado_por').all()
     asignaciones = jornada.asignaciones.select_related('trabajador', 'collera', 'labor', 'cuartel').all()
     calidades = jornada.controles_calidad.select_related('cuartel').all()
     observaciones = jornada.observaciones.select_related('creado_por').all()
@@ -1366,6 +1366,7 @@ def registrar_produccion(request, jornada_pk):
         if form.is_valid():
             prod = form.save(commit=False)
             prod.jornada = jornada
+            prod.registrado_por = request.user
             prod.save()
             messages.success(
                 request,

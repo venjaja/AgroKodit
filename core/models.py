@@ -361,6 +361,14 @@ class Produccion(models.Model):
     kilos = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Kilos cosechados")
     bandejas = models.PositiveIntegerField(default=0, verbose_name="Bandejas")
     bins = models.PositiveIntegerField(default=0, verbose_name="Bins")
+    registrado_por = models.ForeignKey(
+        Usuario,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='producciones_registradas',
+        verbose_name="Registrado / Escaneado por",
+    )
 
     def save(self, *args, **kwargs):
         if self.capachos and self.capachos > 0:

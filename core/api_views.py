@@ -50,6 +50,8 @@ from .views import (
 
 TOKEN_SALT = 'agrokodit.mobile.api.v1'
 TOKEN_MAX_AGE = 60 * 60 * 24 * 30  # 30 días
+ROLES_ESCANER_QR = ['ADMIN', 'GERENTE_CAMPO', 'JEFE_CAMPO', 'EMPLEADO_CAMPO']
+ROLES_CACHE_QR_TRABAJADORES = list(set(ROLES_VER_TRABAJADORES + ROLES_ESCANER_QR))
 
 
 def _crear_token(usuario):
@@ -71,7 +73,7 @@ def _permisos_para(user):
     return {
         'ver_dashboard': es_super or rol in ROLES_DASHBOARD,
         'gestionar_jornadas': es_super or rol in ROLES_COSECHA_TERRENO,
-        'escanear_qr': es_super or rol in ROLES_COSECHA_TERRENO,
+        'escanear_qr': es_super or rol in ROLES_ESCANER_QR,
         'ver_campo': es_super or rol in ROLES_VER_CAMPO,
         'ver_trabajadores': es_super or rol in ROLES_VER_TRABAJADORES,
         'gestionar_rrhh': es_super or rol in ROLES_RRHH_TRABAJADORES,
@@ -313,7 +315,7 @@ def api_resumen(request):
 # JORNADAS, ASISTENCIA Y ESCÁNER QR (JEFE_CAMPO, GERENTE_CAMPO, ADMIN)
 # =====================================================================
 
-@api_auth_requerida(roles_permitidos=ROLES_COSECHA_TERRENO)
+@api_auth_requerida(roles_permitidos=ROLES_ESCANER_QR)
 def api_jornadas(request):
     jornadas = Jornada.objects.select_related(
         'cuadrilla', 'cuadrilla__jefe_cuadrilla', 'temporada', 'cuartel', 'cuartel__huerto'
@@ -532,7 +534,7 @@ def api_asistencia_jornada(request, jornada_pk):
 
 
 @csrf_exempt
-@api_auth_requerida(roles_permitidos=ROLES_COSECHA_TERRENO)
+@api_auth_requerida(roles_permitidos=ROLES_ESCANER_QR)
 def api_escanear_qr_capacho(request, jornada_pk):
     """Registra +1 capacho (4,5 kg) al escanear el código QR de un trabajador/contratista."""
     if request.method != 'POST':
@@ -589,12 +591,13 @@ def api_escanear_qr_capacho(request, jornada_pk):
     if cuartel is None:
         return JsonResponse({'error': 'La jornada no tiene un cuartel asignado.'}, status=400)
 
-    # Sumar capachos al registro existente de este trabajador en esta jornada y cuartel
+    # Sumar capachos al registro de este trabajador en esta jornada, cuartel y empleado escaneador
     prod = Produccion.objects.filter(
         jornada=jornada,
         trabajador=usuario,
         cuartel=cuartel,
         collera__isnull=True,
+        registrado_por=request.api_user,
     ).first()
 
     if prod:
@@ -606,8 +609,12 @@ def api_escanear_qr_capacho(request, jornada_pk):
             trabajador=usuario,
             cuartel=cuartel,
             capachos=cantidad,
+            registrado_por=request.api_user,
         )
 
+    tot_trab_hoy = jornada.producciones.filter(trabajador=usuario).aggregate(
+        capachos=Sum('capachos'), kilos=Sum('kilos')
+    )
     tot_jornada = jornada.producciones.aggregate(
         capachos=Sum('capachos'), kilos=Sum('kilos')
     )
@@ -620,10 +627,11 @@ def api_escanear_qr_capacho(request, jornada_pk):
         'trabajador_rut': usuario.rut,
         'rol': usuario.get_rol_display(),
         'cuartel': cuartel.nombre,
+        'registrado_por': request.api_user.get_full_name().strip() or request.api_user.rut,
         'capachos_agregados': cantidad,
         'kilos_agregados': kilos_agregados,
-        'total_capachos_trabajador': prod.capachos,
-        'total_kilos_trabajador': float(prod.kilos),
+        'total_capachos_trabajador': int(tot_trab_hoy['capachos'] or prod.capachos),
+        'total_kilos_trabajador': float(tot_trab_hoy['kilos'] or prod.kilos),
         'total_capachos_jornada': int(tot_jornada['capachos'] or 0),
         'total_kilos_jornada': float(tot_jornada['kilos'] or 0),
     })
@@ -665,7 +673,7 @@ def api_campo(request):
     })
 
 
-@api_auth_requerida(roles_permitidos=ROLES_VER_TRABAJADORES)
+@api_auth_requerida(roles_permitidos=ROLES_CACHE_QR_TRABAJADORES)
 def api_trabajadores(request):
     personas = Usuario.objects.filter(
         rol__in=Usuario.ROLES_TRABAJADOR, is_superuser=False
