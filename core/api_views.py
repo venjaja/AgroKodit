@@ -411,13 +411,6 @@ def api_crear_jornada(request):
 
     cuartel = Cuartel.objects.filter(pk=cuartel_id).first() if cuartel_id else None
 
-    existente = Jornada.objects.filter(fecha=fecha, cuadrilla=cuadrilla).first()
-    if existente:
-        return JsonResponse({
-            'error': f'Ya existe una jornada para {cuadrilla.nombre} el {fecha}.',
-            'jornada_id': existente.id,
-        }, status=409)
-
     jornada = Jornada.objects.create(
         fecha=fecha,
         cuadrilla=cuadrilla,

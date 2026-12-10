@@ -293,8 +293,7 @@ class Jornada(models.Model):
     fecha_validacion = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        unique_together = ('fecha', 'cuadrilla')
-        ordering = ['-fecha']
+        ordering = ['-fecha', '-id']
 
     def __str__(self):
         return f"Jornada {self.fecha} - {self.cuadrilla.nombre} ({self.get_estado_display()})"
