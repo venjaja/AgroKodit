@@ -121,6 +121,7 @@ urlpatterns = [
     # --- API REST Liviana para App Móvil Android ---
     path('api/v1/health/', api_views.api_health, name='api_health'),
     path('api/v1/auth/login/', api_views.api_login, name='api_login'),
+    path('api/v1/auth/logout/', api_views.api_logout, name='api_logout'),
     path('api/v1/auth/cambiar-password/', api_views.api_cambiar_password, name='api_cambiar_password'),
     path('api/v1/resumen/', api_views.api_resumen, name='api_resumen'),
     path('api/v1/labores/<int:pk>/terminar/', api_views.api_terminar_labor, name='api_terminar_labor'),

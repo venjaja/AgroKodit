@@ -4,7 +4,7 @@ from .models import (
     Usuario, Predio, Huerto, Cuartel, Collera, Cuadrilla,
     Temporada, Labor, Jornada, Asistencia, AsignacionLabor,
     Produccion, ControlCalidad, Observacion, Contrato,
-    AsignacionEmpleadoLabor, CodigoQR
+    AsignacionEmpleadoLabor, CodigoQR, EscaneoQR
 )
 
 
@@ -127,3 +127,11 @@ class CodigoQRAdmin(admin.ModelAdmin):
     list_filter = ('activo', 'usuario__rol')
     search_fields = ('codigo', 'usuario__rut', 'usuario__first_name', 'usuario__last_name')
     readonly_fields = ('fecha_generacion', 'fecha_actualizacion')
+
+
+@admin.register(EscaneoQR)
+class EscaneoQRAdmin(admin.ModelAdmin):
+    list_display = ('creado_en', 'jornada', 'trabajador', 'cuartel', 'cantidad', 'kilos', 'origen', 'offline_sync', 'registrado_por')
+    list_filter = ('origen', 'offline_sync', 'cuartel')
+    search_fields = ('op_id', 'trabajador__rut', 'trabajador__first_name', 'trabajador__last_name', 'registrado_por__rut')
+    readonly_fields = ('creado_en',)

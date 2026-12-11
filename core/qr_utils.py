@@ -439,8 +439,8 @@ def generar_svg_qr(texto, border=4, color_oscuro="#0F1F17", color_fondo="#FFFFFF
 
 
 def generar_codigo_unico_qr(usuario):
-    """Genera un código identificador único y legible para la credencial QR."""
-    sufijo = secrets.token_hex(4).upper()
+    """Genera un código identificador único con mayor entropía (48 bits) para la credencial QR."""
+    sufijo = secrets.token_hex(6).upper()
     return f"AK-QR-{usuario.id:05d}-{sufijo}"
 
 

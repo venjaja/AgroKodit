@@ -169,6 +169,10 @@ if not DEBUG and importlib.util.find_spec('whitenoise') is not None:
 
 # Seguridad en producción (compatible con proxy inverso Nginx / ALB en AWS EC2)
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = 'DENY'
+SESSION_COOKIE_HTTPONLY = True
+SECURE_REFERRER_POLICY = 'same-origin'
 USE_HTTPS = os.environ.get('DJANGO_USE_HTTPS', 'False').lower() in ('true', '1', 'yes')
 if USE_HTTPS:
     SESSION_COOKIE_SECURE = True

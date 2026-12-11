@@ -75,6 +75,11 @@ class Usuario(AbstractUser):
         verbose_name="Debe cambiar contraseña",
         help_text="Si está activo, el empleado deberá establecer una contraseña personal al ingresar.",
     )
+    token_version = models.PositiveIntegerField(
+        default=1,
+        verbose_name="Versión de token API",
+        help_text="Se incrementa al cambiar contraseña, cambiar rol o cerrar sesión para revocar tokens móviles previos.",
+    )
 
     USERNAME_FIELD = 'rut'
     REQUIRED_FIELDS = ['first_name', 'last_name', 'email']
@@ -526,3 +531,67 @@ class CodigoQR(models.Model):
         verbose_name = "Código QR"
         verbose_name_plural = "Códigos QR"
         ordering = ['usuario__rol', 'usuario__last_name', 'usuario__first_name']
+
+
+class EscaneoQR(models.Model):
+    """Registro auditable e idempotente de cada escaneo de capacho (4,5 kg)."""
+    ORIGENES = (
+        ('QR', 'Escaneo QR'),
+        ('MANUAL', 'Ingreso Manual'),
+    )
+    op_id = models.CharField(
+        max_length=80,
+        unique=True,
+        null=True,
+        blank=True,
+        verbose_name="ID de operación (idempotencia)",
+    )
+    jornada = models.ForeignKey(
+        Jornada,
+        on_delete=models.CASCADE,
+        related_name='escaneos_qr',
+        verbose_name="Jornada",
+    )
+    trabajador = models.ForeignKey(
+        Usuario,
+        on_delete=models.CASCADE,
+        related_name='escaneos_qr_recibidos',
+        verbose_name="Trabajador / Contratista",
+    )
+    cuartel = models.ForeignKey(
+        Cuartel,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='escaneos_qr',
+        verbose_name="Cuartel",
+    )
+    codigo_qr = models.ForeignKey(
+        CodigoQR,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='escaneos',
+        verbose_name="Credencial QR usada",
+    )
+    registrado_por = models.ForeignKey(
+        Usuario,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='escaneos_qr_realizados',
+        verbose_name="Escaneado por",
+    )
+    cantidad = models.PositiveIntegerField(default=1, verbose_name="Capachos")
+    kilos = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('4.50'), verbose_name="Kilos")
+    origen = models.CharField(max_length=15, choices=ORIGENES, default='QR', verbose_name="Origen")
+    offline_sync = models.BooleanField(default=False, verbose_name="Sincronizado offline")
+    creado_en = models.DateTimeField(auto_now_add=True, verbose_name="Fecha y hora de registro")
+
+    def __str__(self):
+        return f"{self.trabajador} +{self.cantidad} cap ({self.origen}) — {self.creado_en:%d/%m %H:%M}"
+
+    class Meta:
+        verbose_name = "Escaneo QR"
+        verbose_name_plural = "Escaneos QR"
+        ordering = ['-creado_en']

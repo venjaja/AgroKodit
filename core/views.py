@@ -148,7 +148,8 @@ def cambiar_password_obligatorio(request):
             nueva = form.cleaned_data['nueva_password']
             request.user.set_password(nueva)
             request.user.debe_cambiar_password = False
-            request.user.save(update_fields=['password', 'debe_cambiar_password'])
+            request.user.token_version = (request.user.token_version or 1) + 1
+            request.user.save(update_fields=['password', 'debe_cambiar_password', 'token_version'])
             update_session_auth_hash(request, request.user)
             messages.success(
                 request,
@@ -189,7 +190,8 @@ def perfil_empleado(request):
                 nueva = password_form.cleaned_data['nueva_password']
                 request.user.set_password(nueva)
                 request.user.debe_cambiar_password = False
-                request.user.save(update_fields=['password', 'debe_cambiar_password'])
+                request.user.token_version = (request.user.token_version or 1) + 1
+                request.user.save(update_fields=['password', 'debe_cambiar_password', 'token_version'])
                 update_session_auth_hash(request, request.user)
                 messages.success(request, 'Tu contraseña ha sido actualizada correctamente.')
                 return redirect('perfil_empleado')
@@ -299,6 +301,8 @@ def editar_empleado(request, pk):
         messages.warning(request, 'No tienes permisos para editar a ese empleado.')
         return redirect('lista_empleados')
     if request.method == 'POST':
+        rol_anterior = empleado.rol
+        activo_anterior = empleado.is_active
         form = EditarEmpleadoForm(request.POST, instance=empleado, actor=request.user)
         if form.is_valid():
             user = form.save(commit=False)
@@ -307,6 +311,8 @@ def editar_empleado(request, pk):
                 user.set_password(nueva_pwd)
                 if user.pk != request.user.pk:
                     user.debe_cambiar_password = True
+            if nueva_pwd or user.rol != rol_anterior or user.is_active != activo_anterior:
+                user.token_version = (user.token_version or 1) + 1
             user.save()
             if nueva_pwd and user.pk == request.user.pk:
                 update_session_auth_hash(request, user)
@@ -601,9 +607,13 @@ def generar_todos_qr(request):
 @rol_requerido(roles_permitidos=ROLES_RRHH_TRABAJADORES)
 def imprimir_qr_usuario(request, usuario_pk):
     persona = get_object_or_404(Usuario, pk=usuario_pk, rol__in=Usuario.ROLES_TRABAJADOR, is_superuser=False)
-    qr_obj = CodigoQR.objects.filter(usuario=persona).first()
+    qr_obj = CodigoQR.objects.filter(usuario=persona, activo=True).first()
     if qr_obj is None:
-        qr_obj = CodigoQR.generar_o_actualizar_para(persona, generado_por=request.user)
+        messages.warning(
+            request,
+            f'{persona.get_full_name() or persona.rut} aún no tiene un código QR activo. Genéralo primero desde el panel QR.',
+        )
+        return redirect('lista_codigos_qr')
     return render(request, 'core/codigos_qr_imprimir.html', {
         'items': [qr_obj],
         'titulo_impresion': f'Credencial QR — {persona.get_full_name() or persona.rut}',
@@ -625,7 +635,7 @@ def imprimir_qr_lote(request):
     )
 
     if ids_raw:
-        ids_int = [int(x) for x in ids_raw if str(x).isdigit()]
+        ids_int = [int(x) for x in ids_raw if str(x).isdigit()][:200]
         if ids_int:
             qs = qs.filter(pk__in=ids_int)
     else:
@@ -637,15 +647,23 @@ def imprimir_qr_lote(request):
             qs = qs.filter(rol=filtro_rol)
 
     items = []
+    sin_qr = 0
     for persona in qs:
         qr_obj = getattr(persona, 'codigo_qr', None)
-        if qr_obj is None:
-            qr_obj = CodigoQR.generar_o_actualizar_para(persona, generado_por=request.user)
-        items.append(qr_obj)
+        if qr_obj is not None and qr_obj.activo:
+            items.append(qr_obj)
+        else:
+            sin_qr += 1
 
     if not items:
-        messages.warning(request, 'No hay trabajadores o contratistas seleccionados para imprimir.')
+        messages.warning(
+            request,
+            'No hay códigos QR activos para los seleccionados. Genera primero los QR faltantes con el botón "Generar QR faltantes".',
+        )
         return redirect('lista_codigos_qr')
+
+    if sin_qr:
+        messages.info(request, f'Se omitieron {sin_qr} persona(s) sin código QR activo generado.')
 
     return render(request, 'core/codigos_qr_imprimir.html', {
         'items': items,
@@ -658,12 +676,18 @@ def imprimir_qr_lote(request):
 @rol_requerido(roles_permitidos=ROLES_RRHH_TRABAJADORES)
 def descargar_qr_svg(request, usuario_pk):
     persona = get_object_or_404(Usuario, pk=usuario_pk, rol__in=Usuario.ROLES_TRABAJADOR, is_superuser=False)
-    qr_obj = CodigoQR.objects.filter(usuario=persona).first()
+    qr_obj = CodigoQR.objects.filter(usuario=persona, activo=True).first()
     if qr_obj is None:
-        qr_obj = CodigoQR.generar_o_actualizar_para(persona, generado_por=request.user)
+        messages.warning(
+            request,
+            f'{persona.get_full_name() or persona.rut} no tiene un código QR activo para descargar. Genéralo primero.',
+        )
+        return redirect('lista_codigos_qr')
     rut_slug = persona.rut.replace('.', '').replace('-', '_')
     resp = HttpResponse(qr_obj.svg_qr, content_type='image/svg+xml; charset=utf-8')
     resp['Content-Disposition'] = f'attachment; filename="QR_{rut_slug}.svg"'
+    resp['Content-Security-Policy'] = "default-src 'none'; style-src 'none'; script-src 'none'; sandbox"
+    resp['X-Content-Type-Options'] = 'nosniff'
     return resp
 
 

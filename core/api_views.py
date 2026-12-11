@@ -8,6 +8,7 @@ Optimizada para bajo consumo de batería y datos en terreno:
 """
 
 import json
+import logging
 from datetime import datetime, timedelta
 from decimal import Decimal
 from functools import wraps
@@ -15,8 +16,9 @@ from functools import wraps
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.core import signing
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Count, Q, Sum
 from django.http import JsonResponse
 from django.utils import timezone
@@ -30,6 +32,7 @@ from .models import (
     Contrato,
     Cuadrilla,
     Cuartel,
+    EscaneoQR,
     Huerto,
     Jornada,
     Predio,
@@ -48,14 +51,33 @@ from .views import (
     _parse_hora,
 )
 
+logger = logging.getLogger(__name__)
+
 TOKEN_SALT = 'agrokodit.mobile.api.v1'
-TOKEN_MAX_AGE = 60 * 60 * 24 * 30  # 30 días
+TOKEN_MAX_AGE = 60 * 60 * 24 * 7  # 7 días (revocable vía token_version)
 ROLES_ESCANER_QR = ['ADMIN', 'GERENTE_CAMPO', 'JEFE_CAMPO', 'EMPLEADO_CAMPO']
+ROLES_INGRESO_MANUAL_QR = ['ADMIN', 'GERENTE_CAMPO', 'JEFE_CAMPO']
 ROLES_CACHE_QR_TRABAJADORES = list(set(ROLES_VER_TRABAJADORES + ROLES_ESCANER_QR))
+MAX_CAPACHOS_POR_ESCANEO = 5
+VENTANA_OFFLINE_DIAS = 1
+LOGIN_MAX_INTENTOS_RUT = 10
+LOGIN_MAX_INTENTOS_IP = 30
+LOGIN_VENTANA_SEG = 300
+ESCANEO_COOLDOWN_SEG = 3
+
+
+def _client_ip(request):
+    xff = request.META.get('HTTP_X_FORWARDED_FOR', '')
+    if xff:
+        return xff.split(',')[0].strip()
+    return (request.META.get('REMOTE_ADDR') or 'unknown').strip()
 
 
 def _crear_token(usuario):
-    return signing.dumps({'uid': usuario.id, 'rut': usuario.rut}, salt=TOKEN_SALT)
+    return signing.dumps(
+        {'uid': usuario.id, 'rut': usuario.rut, 'tv': usuario.token_version},
+        salt=TOKEN_SALT,
+    )
 
 
 def _leer_json(request):
@@ -118,6 +140,9 @@ def api_auth_requerida(roles_permitidos=None, permitir_clave_temporal=False):
             if user is None:
                 return JsonResponse({'error': 'Usuario no encontrado o inactivo.'}, status=401)
 
+            if data.get('tv') != user.token_version:
+                return JsonResponse({'error': 'Sesión revocada. Inicia sesión nuevamente.'}, status=401)
+
             if not permitir_clave_temporal and user.es_empleado and user.debe_cambiar_password:
                 return JsonResponse({
                     'error': 'Debes cambiar tu contraseña temporal antes de continuar.',
@@ -144,12 +169,13 @@ def api_health(request):
             cursor.execute("SELECT 1")
             cursor.fetchone()
         return JsonResponse({'ok': True, 'service': 'AgroKODIT', 'db': 'connected'})
-    except Exception as exc:
-        return JsonResponse({'ok': False, 'service': 'AgroKODIT', 'db': str(exc)}, status=500)
+    except Exception:
+        logger.exception("Error de conexión a base de datos en api_health")
+        return JsonResponse({'ok': False, 'service': 'AgroKODIT', 'db': 'unavailable'}, status=500)
 
 
 # =====================================================================
-# AUTENTICACIÓN Y CAMBIO DE CONTRASEÑA
+# AUTENTICACIÓN, LOGOUT Y CAMBIO DE CONTRASEÑA
 # =====================================================================
 
 @csrf_exempt
@@ -164,12 +190,27 @@ def api_login(request):
     if not rut_ingresado:
         return JsonResponse({'error': 'Debes ingresar tu RUT.'}, status=400)
 
+    ip = _client_ip(request)
+    key_ip = f"api_login_ip:{ip}"
+    key_rut = f"api_login_rut:{ip}:{rut_ingresado}"
+    if cache.get(key_ip, 0) >= LOGIN_MAX_INTENTOS_IP or cache.get(key_rut, 0) >= LOGIN_MAX_INTENTOS_RUT:
+        return JsonResponse(
+            {'error': 'Demasiados intentos de inicio de sesión. Espera unos minutos e intenta nuevamente.'},
+            status=429,
+        )
+
+    def _registrar_fallo():
+        cache.set(key_ip, cache.get(key_ip, 0) + 1, LOGIN_VENTANA_SEG)
+        cache.set(key_rut, cache.get(key_rut, 0) + 1, LOGIN_VENTANA_SEG)
+
     usuario = Usuario.objects.filter(rut__iexact=rut_ingresado, is_active=True).first()
     if usuario is None:
+        _registrar_fallo()
         return JsonResponse({'error': 'RUT o contraseña incorrectos.'}, status=401)
 
     # Trabajadores y Contratistas: solo RUT, sin contraseña (igual que la web)
     if usuario.es_solo_lectura:
+        cache.delete(key_rut)
         return JsonResponse({
             'token': _crear_token(usuario),
             'usuario': _serializar_usuario(usuario),
@@ -184,12 +225,27 @@ def api_login(request):
 
     user = authenticate(request, username=usuario.rut, password=password)
     if user is None:
+        _registrar_fallo()
         return JsonResponse({'error': 'RUT o contraseña incorrectos.'}, status=401)
 
+    cache.delete(key_rut)
     return JsonResponse({
         'token': _crear_token(user),
         'usuario': _serializar_usuario(user),
     })
+
+
+@csrf_exempt
+@api_auth_requerida(permitir_clave_temporal=True)
+def api_logout(request):
+    """Revoca todos los tokens móviles vigentes del usuario incrementando token_version."""
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Método no permitido.'}, status=405)
+
+    user = request.api_user
+    user.token_version = (user.token_version or 1) + 1
+    user.save(update_fields=['token_version'])
+    return JsonResponse({'ok': True, 'mensaje': 'Sesión cerrada y token revocado.'})
 
 
 @csrf_exempt
@@ -221,11 +277,13 @@ def api_cambiar_password(request):
 
     user.set_password(nueva)
     user.debe_cambiar_password = False
-    user.save(update_fields=['password', 'debe_cambiar_password'])
+    user.token_version = (user.token_version or 1) + 1
+    user.save(update_fields=['password', 'debe_cambiar_password', 'token_version'])
 
     return JsonResponse({
         'ok': True,
         'mensaje': 'Contraseña personalizada actualizada correctamente.',
+        'token': _crear_token(user),
         'usuario': _serializar_usuario(user),
     })
 
@@ -563,7 +621,8 @@ def api_asistencia_jornada(request, jornada_pk):
 @csrf_exempt
 @api_auth_requerida(roles_permitidos=ROLES_ESCANER_QR)
 def api_escanear_qr_capacho(request, jornada_pk):
-    """Registra +1 capacho (4,5 kg) al escanear el código QR de un trabajador/contratista."""
+    """Registra capachos (4,5 kg) al escanear el QR activo de un trabajador/contratista
+    con validación estricta de credencial, cuadrilla, asistencia, cuartel e idempotencia."""
     if request.method != 'POST':
         return JsonResponse({'error': 'Método no permitido.'}, status=405)
 
@@ -573,71 +632,229 @@ def api_escanear_qr_capacho(request, jornada_pk):
 
     body = _leer_json(request)
     es_sync_offline = bool(body.get('offline_sync', False))
-    if jornada.estado != 'INICIADA' and not es_sync_offline:
-        return JsonResponse({'error': 'Solo puedes escanear capachos en una jornada INICIADA.'}, status=400)
+    origen = (body.get('origen') or 'QR').strip().upper()
+    if origen not in ('QR', 'MANUAL'):
+        origen = 'QR'
+    op_id = (body.get('op_id') or '').strip()[:80]
+
+    # 1. Control estricto del estado de la jornada (no permitir inyección en PENDIENTE ni en TERMINADA antigua)
+    if jornada.estado == 'PENDIENTE':
+        return JsonResponse({'error': 'No puedes escanear capachos en una jornada que aún no ha iniciado.'}, status=400)
+    if jornada.estado != 'INICIADA':
+        hoy_local = timezone.localdate()
+        limite_offline = jornada.fecha + timedelta(days=VENTANA_OFFLINE_DIAS)
+        if not (es_sync_offline and hoy_local <= limite_offline):
+            return JsonResponse(
+                {'error': 'Solo puedes escanear capachos en jornadas INICIADAS (o sincronizar offline dentro de 24 h).'},
+                status=400,
+            )
+
+    # 2. Idempotencia: si esta operación offline/reintento ya fue procesada, devolver totales sin duplicar
+    if op_id:
+        existente = EscaneoQR.objects.select_related('trabajador', 'cuartel', 'registrado_por').filter(op_id=op_id).first()
+        if existente is not None:
+            tot_trab_hoy = existente.jornada.producciones.filter(trabajador=existente.trabajador).aggregate(
+                capachos=Sum('capachos'), kilos=Sum('kilos')
+            )
+            tot_jornada = existente.jornada.producciones.aggregate(
+                capachos=Sum('capachos'), kilos=Sum('kilos')
+            )
+            return JsonResponse({
+                'ok': True,
+                'duplicado': True,
+                'trabajador_id': existente.trabajador_id,
+                'trabajador_nombre': existente.trabajador.get_full_name().strip() or existente.trabajador.rut,
+                'trabajador_rut': existente.trabajador.rut,
+                'rol': existente.trabajador.get_rol_display(),
+                'cuartel': existente.cuartel.nombre if existente.cuartel else '',
+                'registrado_por': (
+                    existente.registrado_por.get_full_name().strip() or existente.registrado_por.rut
+                    if existente.registrado_por else ''
+                ),
+                'capachos_agregados': 0,
+                'kilos_agregados': 0.0,
+                'total_capachos_trabajador': int(tot_trab_hoy['capachos'] or 0),
+                'total_kilos_trabajador': float(tot_trab_hoy['kilos'] or 0),
+                'total_capachos_jornada': int(tot_jornada['capachos'] or 0),
+                'total_kilos_jornada': float(tot_jornada['kilos'] or 0),
+            })
+
     qr_raw = (body.get('qr_raw') or '').strip()
     if not qr_raw:
         return JsonResponse({'error': 'Código QR vacío.'}, status=400)
 
+    # 3. Validación estricta de cantidad (evita inyección masiva)
     try:
-        cantidad = max(1, int(body.get('cantidad', 1) or 1))
+        cantidad = int(body.get('cantidad', 1))
     except (TypeError, ValueError):
-        cantidad = 1
+        return JsonResponse({'error': 'Cantidad de capachos inválida.'}, status=400)
+    if cantidad < 1 or cantidad > MAX_CAPACHOS_POR_ESCANEO:
+        return JsonResponse(
+            {'error': f'Cantidad fuera de rango permitido (1 a {MAX_CAPACHOS_POR_ESCANEO} capachos por escaneo).'},
+            status=400,
+        )
 
-    # Resolver trabajador/contratista desde JSON del QR o código único AK-QR-... o RUT
+    # 4. Resolución estricta de identidad (sin fallback a RUT/ID ante QR revocado o falsificado)
     usuario = None
+    qr_obj = None
     codigo_detectado = ''
     try:
         qr_data = json.loads(qr_raw)
         if isinstance(qr_data, dict):
             codigo_detectado = (qr_data.get('codigo') or '').strip()
-            if codigo_detectado:
-                qr_obj = CodigoQR.objects.select_related('usuario').filter(codigo=codigo_detectado, activo=True).first()
-                if qr_obj:
-                    usuario = qr_obj.usuario
-            if usuario is None and qr_data.get('rut'):
-                rut_norm = normalizar_rut(qr_data['rut'])
-                usuario = Usuario.objects.filter(rut__iexact=rut_norm, rol__in=Usuario.ROLES_TRABAJADOR).first()
-            if usuario is None and qr_data.get('id'):
-                usuario = Usuario.objects.filter(pk=qr_data['id'], rol__in=Usuario.ROLES_TRABAJADOR).first()
     except ValueError:
-        # También aceptar lectura directa de código AK-QR-... o RUT plano
-        qr_obj = CodigoQR.objects.select_related('usuario').filter(codigo=qr_raw, activo=True).first()
-        if qr_obj:
+        if qr_raw.upper().startswith('AK-QR-'):
+            codigo_detectado = qr_raw.strip()
+
+    if origen == 'MANUAL':
+        if not (request.api_user.is_superuser or request.api_user.rol in ROLES_INGRESO_MANUAL_QR):
+            return JsonResponse(
+                {'error': 'Solo Jefes o Gerentes de Campo pueden usar ingreso manual. Escanea el código QR físico.'},
+                status=403,
+            )
+        if codigo_detectado:
+            qr_obj = CodigoQR.objects.select_related('usuario').filter(codigo=codigo_detectado).first()
+            if qr_obj is None:
+                return JsonResponse({'error': 'Código QR no registrado en AgroKODIT.'}, status=404)
+            if not qr_obj.activo or not qr_obj.usuario.is_active or qr_obj.usuario.rol not in Usuario.ROLES_TRABAJADOR:
+                return JsonResponse({'error': 'Esta credencial QR fue revocada o la persona está inactiva.'}, status=403)
             usuario = qr_obj.usuario
-            codigo_detectado = qr_obj.codigo
         else:
             rut_norm = normalizar_rut(qr_raw)
-            usuario = Usuario.objects.filter(rut__iexact=rut_norm, rol__in=Usuario.ROLES_TRABAJADOR).first()
+            usuario = Usuario.objects.filter(
+                rut__iexact=rut_norm,
+                rol__in=Usuario.ROLES_TRABAJADOR,
+                is_active=True,
+            ).first()
+            if usuario is not None:
+                qr_obj = CodigoQR.objects.filter(usuario=usuario, activo=True).first()
+    else:
+        if not codigo_detectado:
+            return JsonResponse(
+                {'error': 'Código QR no válido. Escanea una credencial QR oficial de AgroKODIT.'},
+                status=400,
+            )
+        qr_obj = CodigoQR.objects.select_related('usuario').filter(codigo=codigo_detectado).first()
+        if qr_obj is None:
+            return JsonResponse({'error': 'Código QR no registrado en AgroKODIT.'}, status=404)
+        if not qr_obj.activo or not qr_obj.usuario.is_active or qr_obj.usuario.rol not in Usuario.ROLES_TRABAJADOR:
+            return JsonResponse({'error': 'Esta credencial QR fue revocada o la persona está inactiva.'}, status=403)
+        usuario = qr_obj.usuario
 
     if usuario is None:
-        return JsonResponse({'error': 'QR no reconocido en AgroKODIT o persona no válida.'}, status=404)
+        return JsonResponse({'error': 'Persona no reconocida o inactiva en AgroKODIT.'}, status=404)
 
-    cuartel_id = body.get('cuartel_id') or jornada.cuartel_id
-    cuartel = Cuartel.objects.filter(pk=cuartel_id).first() or Cuartel.objects.first()
-    if cuartel is None:
-        return JsonResponse({'error': 'La jornada no tiene un cuartel asignado.'}, status=400)
+    # 5. Validar pertenencia a la cuadrilla y asistencia PRESENTE en la jornada
+    pertenece_cuadrilla = False
+    if usuario.rol == 'TRABAJADOR':
+        pertenece_cuadrilla = (
+            jornada.cuadrilla.trabajadores.filter(pk=usuario.pk).exists()
+            or Asistencia.objects.filter(jornada=jornada, trabajador=usuario).exists()
+        )
+    elif usuario.rol == 'CONTRATISTA':
+        pertenece_cuadrilla = (
+            jornada.cuadrilla.trabajadores.filter(contratista=usuario).exists()
+            or Asistencia.objects.filter(jornada=jornada, trabajador=usuario).exists()
+        )
 
-    # Sumar capachos al registro de este trabajador en esta jornada, cuartel y empleado escaneador
-    prod = Produccion.objects.filter(
-        jornada=jornada,
-        trabajador=usuario,
-        cuartel=cuartel,
-        collera__isnull=True,
-        registrado_por=request.api_user,
-    ).first()
+    if not pertenece_cuadrilla:
+        return JsonResponse(
+            {'error': f'{usuario.get_full_name() or usuario.rut} no pertenece a la cuadrilla de esta jornada.'},
+            status=403,
+        )
 
-    if prod:
-        prod.capachos += cantidad
-        prod.save()  # Recalcula kilos = capachos * 4.50 automáticamente
-    else:
-        prod = Produccion.objects.create(
+    if usuario.rol == 'TRABAJADOR' and jornada.asistencias.exists():
+        esta_presente = Asistencia.objects.filter(
             jornada=jornada,
             trabajador=usuario,
-            cuartel=cuartel,
-            capachos=cantidad,
-            registrado_por=request.api_user,
+            estado='PRESENTE',
+        ).exists()
+        if not esta_presente:
+            return JsonResponse(
+                {'error': f'{usuario.get_full_name() or usuario.rut} no figura PRESENTE en la asistencia de esta jornada.'},
+                status=400,
+            )
+
+    # 6. Validar cuartel explícito o de la jornada (sin fallback silencioso a Cuartel.objects.first())
+    cuartel_id_req = body.get('cuartel_id')
+    if cuartel_id_req not in (None, ''):
+        cuartel = Cuartel.objects.filter(pk=cuartel_id_req).first()
+        if cuartel is None:
+            return JsonResponse({'error': 'El cuartel especificado no existe.'}, status=400)
+    else:
+        cuartel = jornada.cuartel
+        if cuartel is None:
+            return JsonResponse({'error': 'La jornada no tiene un cuartel asignado.'}, status=400)
+
+    # 7. Rate limit en servidor para evitar ráfagas de escaneo en tiempo real
+    if not es_sync_offline:
+        cd_key = f"qr_cd:{jornada.id}:{usuario.id}"
+        if cache.get(cd_key):
+            return JsonResponse(
+                {'error': 'Escaneo duplicado muy rápido para esta persona. Espera unos segundos.'},
+                status=429,
+            )
+        cache.set(cd_key, 1, ESCANEO_COOLDOWN_SEG)
+
+    kilos_dec = (Decimal(cantidad) * Produccion.PESO_CAPACHO_KG).quantize(Decimal('0.01'))
+
+    # 8. Registrar evento auditable EscaneoQR y actualizar Producción de forma atómica
+    try:
+        with transaction.atomic():
+            EscaneoQR.objects.create(
+                op_id=op_id or None,
+                jornada=jornada,
+                trabajador=usuario,
+                cuartel=cuartel,
+                codigo_qr=qr_obj,
+                registrado_por=request.api_user,
+                cantidad=cantidad,
+                kilos=kilos_dec,
+                origen=origen,
+                offline_sync=es_sync_offline,
+            )
+            prod = Produccion.objects.select_for_update().filter(
+                jornada=jornada,
+                trabajador=usuario,
+                cuartel=cuartel,
+                collera__isnull=True,
+                registrado_por=request.api_user,
+            ).first()
+            if prod:
+                prod.capachos += cantidad
+                prod.save()  # Recalcula kilos = capachos * 4.50 automáticamente
+            else:
+                prod = Produccion.objects.create(
+                    jornada=jornada,
+                    trabajador=usuario,
+                    cuartel=cuartel,
+                    capachos=cantidad,
+                    registrado_por=request.api_user,
+                )
+    except IntegrityError:
+        # Condición de carrera en op_id duplicado: responder de forma idempotente
+        tot_trab_hoy = jornada.producciones.filter(trabajador=usuario).aggregate(
+            capachos=Sum('capachos'), kilos=Sum('kilos')
         )
+        tot_jornada = jornada.producciones.aggregate(
+            capachos=Sum('capachos'), kilos=Sum('kilos')
+        )
+        return JsonResponse({
+            'ok': True,
+            'duplicado': True,
+            'trabajador_id': usuario.id,
+            'trabajador_nombre': usuario.get_full_name().strip() or usuario.rut,
+            'trabajador_rut': usuario.rut,
+            'rol': usuario.get_rol_display(),
+            'cuartel': cuartel.nombre,
+            'registrado_por': request.api_user.get_full_name().strip() or request.api_user.rut,
+            'capachos_agregados': 0,
+            'kilos_agregados': 0.0,
+            'total_capachos_trabajador': int(tot_trab_hoy['capachos'] or 0),
+            'total_kilos_trabajador': float(tot_trab_hoy['kilos'] or 0),
+            'total_capachos_jornada': int(tot_jornada['capachos'] or 0),
+            'total_kilos_jornada': float(tot_jornada['kilos'] or 0),
+        })
 
     tot_trab_hoy = jornada.producciones.filter(trabajador=usuario).aggregate(
         capachos=Sum('capachos'), kilos=Sum('kilos')
@@ -645,10 +862,12 @@ def api_escanear_qr_capacho(request, jornada_pk):
     tot_jornada = jornada.producciones.aggregate(
         capachos=Sum('capachos'), kilos=Sum('kilos')
     )
-    kilos_agregados = float((Decimal(cantidad) * Produccion.PESO_CAPACHO_KG).quantize(Decimal('0.01')))
+    kilos_agregados = float(kilos_dec)
 
     return JsonResponse({
         'ok': True,
+        'duplicado': False,
+        'origen': origen,
         'trabajador_id': usuario.id,
         'trabajador_nombre': usuario.get_full_name().strip() or usuario.rut,
         'trabajador_rut': usuario.rut,
@@ -702,21 +921,52 @@ def api_campo(request):
 
 @api_auth_requerida(roles_permitidos=ROLES_CACHE_QR_TRABAJADORES)
 def api_trabajadores(request):
-    personas = Usuario.objects.filter(
-        rol__in=Usuario.ROLES_TRABAJADOR, is_superuser=False
-    ).select_related('contratista', 'codigo_qr').order_by('rol', 'last_name', 'first_name')
+    user = request.api_user
+    es_empleado_campo = (user.rol == 'EMPLEADO_CAMPO' and not user.is_superuser)
+
+    if es_empleado_campo:
+        # Mínimo privilegio: EmpleadoCampo solo recibe trabajadores/contratistas de jornadas INICIADAS, sin teléfono
+        cuadrillas_activas = list(
+            Jornada.objects.filter(estado='INICIADA').values_list('cuadrilla_id', flat=True).distinct()
+        )
+        trab_ids = list(
+            Usuario.objects.filter(
+                cuadrillas_asignadas__id__in=cuadrillas_activas,
+                rol='TRABAJADOR',
+                is_active=True,
+            ).values_list('id', flat=True).distinct()
+        )
+        cont_ids = list(
+            Usuario.objects.filter(id__in=trab_ids, contratista__isnull=False)
+            .values_list('contratista_id', flat=True).distinct()
+        )
+        personas = Usuario.objects.filter(
+            id__in=set(trab_ids + cont_ids),
+            rol__in=Usuario.ROLES_TRABAJADOR,
+            is_active=True,
+            is_superuser=False,
+        ).select_related('contratista', 'codigo_qr').order_by('rol', 'last_name', 'first_name')
+    else:
+        personas = Usuario.objects.filter(
+            rol__in=Usuario.ROLES_TRABAJADOR, is_active=True, is_superuser=False
+        ).select_related('contratista', 'codigo_qr').order_by('rol', 'last_name', 'first_name')
+
     return JsonResponse({
         'personas': [
             {
                 'id': u.id,
-                'rut': u.rut,
+                'rut': '' if es_empleado_campo else u.rut,
                 'nombre': u.get_full_name().strip() or u.rut,
                 'rol': u.rol,
                 'rol_display': u.get_rol_display(),
-                'telefono': u.telefono or '',
+                'telefono': '' if es_empleado_campo else (u.telefono or ''),
                 'contratista': u.contratista.get_full_name().strip() if u.contratista else '',
-                'tiene_qr': hasattr(u, 'codigo_qr') and u.codigo_qr is not None,
-                'codigo_qr': u.codigo_qr.codigo if (hasattr(u, 'codigo_qr') and u.codigo_qr is not None) else '',
+                'tiene_qr': bool(getattr(u, 'codigo_qr', None) and u.codigo_qr.activo),
+                'codigo_qr': (
+                    u.codigo_qr.codigo
+                    if (getattr(u, 'codigo_qr', None) and u.codigo_qr.activo)
+                    else ''
+                ),
             }
             for u in personas
         ],

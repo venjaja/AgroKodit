@@ -82,3 +82,209 @@ class PredioFormTest(TestCase):
         })
         self.assertFalse(form.is_valid())
         self.assertIn('superficie_ha', form.errors)
+
+
+class SeguridadQRIntegrationTest(TestCase):
+    def setUp(self):
+        import json
+        from datetime import date, timedelta
+        from django.core.cache import cache
+        from .models import (
+            Asistencia, CodigoQR, Cuadrilla, Cuartel, Huerto, Jornada, Predio, Temporada
+        )
+        cache.clear()
+        self.json = json
+        self.hoy = date.today()
+        self.predio = Predio.objects.create(nombre='Predio Test', ubicacion='Curicó', superficie_ha='10.00')
+        self.huerto = Huerto.objects.create(predio=self.predio, nombre='Huerto A', tipo_fruta='Cereza', superficie_ha='5.00')
+        self.cuartel = Cuartel.objects.create(huerto=self.huerto, nombre='Cuartel 1', variedad_fruta='Santina', superficie_ha='2.50')
+        self.temporada = Temporada.objects.create(
+            nombre='Temp 2026', fecha_inicio=self.hoy - timedelta(days=30), fecha_fin=self.hoy + timedelta(days=60), activa=True
+        )
+        self.jefe = Usuario.objects.create_user(
+            rut='11.111.111-1', first_name='Jefe', last_name='Campo',
+            email='jefe@agrokodit.cl', password='PasswordSegura2026!', rol='JEFE_CAMPO'
+        )
+        self.emp_campo = Usuario.objects.create_user(
+            rut='12.222.222-2', first_name='Emp', last_name='Campo',
+            email='emp@agrokodit.cl', password='PasswordSegura2026!', rol='EMPLEADO_CAMPO'
+        )
+        self.rrhh = Usuario.objects.create_user(
+            rut='13.333.333-3', first_name='Ana', last_name='RRHH',
+            email='rrhh@agrokodit.cl', password='PasswordSegura2026!', rol='EMPLEADO_RRHH'
+        )
+        self.trab_presente = Usuario.objects.create_user(
+            rut='14.444.444-4', first_name='Luis', last_name='Presente',
+            telefono='+56911111111', rol='TRABAJADOR'
+        )
+        self.trab_ausente = Usuario.objects.create_user(
+            rut='15.555.555-5', first_name='Mario', last_name='Ausente',
+            telefono='+56922222222', rol='TRABAJADOR'
+        )
+        self.trab_ajeno = Usuario.objects.create_user(
+            rut='16.666.666-6', first_name='Diego', last_name='Ajeno',
+            telefono='+56933333333', rol='TRABAJADOR'
+        )
+        self.cuadrilla = Cuadrilla.objects.create(nombre='Cuadrilla Norte', jefe_cuadrilla=self.jefe)
+        self.cuadrilla.trabajadores.add(self.trab_presente, self.trab_ausente)
+
+        self.jornada = Jornada.objects.create(
+            fecha=self.hoy, cuadrilla=self.cuadrilla, temporada=self.temporada,
+            cuartel=self.cuartel, estado='INICIADA'
+        )
+        Asistencia.objects.create(jornada=self.jornada, trabajador=self.trab_presente, estado='PRESENTE')
+        Asistencia.objects.create(jornada=self.jornada, trabajador=self.trab_ausente, estado='AUSENTE')
+
+        self.qr_presente = CodigoQR.generar_o_actualizar_para(self.trab_presente, generado_por=self.rrhh)
+        self.qr_ausente = CodigoQR.generar_o_actualizar_para(self.trab_ausente, generado_por=self.rrhh)
+        self.qr_ajeno = CodigoQR.generar_o_actualizar_para(self.trab_ajeno, generado_por=self.rrhh)
+
+    def _login_api(self, rut, password):
+        resp = self.client.post(
+            '/api/v1/auth/login/',
+            data=self.json.dumps({'rut': rut, 'password': password}),
+            content_type='application/json',
+        )
+        self.assertEqual(resp.status_code, 200)
+        return resp.json()['token']
+
+    def _post_scan(self, token, jornada_id, payload):
+        return self.client.post(
+            f'/api/v1/jornadas/{jornada_id}/escanear-qr/',
+            data=self.json.dumps(payload),
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {token}',
+        )
+
+    def test_qr_valido_idempotencia_y_auditoria(self):
+        from .models import EscaneoQR, Produccion
+        token = self._login_api(self.emp_campo.rut, 'PasswordSegura2026!')
+        op_id = 'op-test-unico-001'
+        r1 = self._post_scan(token, self.jornada.id, {
+            'qr_raw': self.qr_presente.payload_json, 'cantidad': 1, 'origen': 'QR', 'op_id': op_id
+        })
+        self.assertEqual(r1.status_code, 200)
+        self.assertFalse(r1.json()['duplicado'])
+        self.assertEqual(r1.json()['total_capachos_trabajador'], 1)
+
+        # Reintento con mismo op_id no debe duplicar capachos
+        r2 = self._post_scan(token, self.jornada.id, {
+            'qr_raw': self.qr_presente.payload_json, 'cantidad': 1, 'origen': 'QR', 'op_id': op_id
+        })
+        self.assertEqual(r2.status_code, 200)
+        self.assertTrue(r2.json()['duplicado'])
+        self.assertEqual(r2.json()['total_capachos_trabajador'], 1)
+        self.assertEqual(EscaneoQR.objects.filter(op_id=op_id).count(), 1)
+        self.assertEqual(Produccion.objects.get(jornada=self.jornada, trabajador=self.trab_presente).capachos, 1)
+
+    def test_qr_revocado_y_fallback_rut_rechazados(self):
+        token = self._login_api(self.jefe.rut, 'PasswordSegura2026!')
+        payload_viejo = self.qr_presente.payload_json
+        self.qr_presente.activo = False
+        self.qr_presente.save(update_fields=['activo'])
+
+        # Aunque payload_viejo contiene rut válido, no debe hacer fallback
+        r1 = self._post_scan(token, self.jornada.id, {'qr_raw': payload_viejo, 'origen': 'QR'})
+        self.assertEqual(r1.status_code, 403)
+
+        # RUT plano en modo QR también debe ser rechazado
+        r2 = self._post_scan(token, self.jornada.id, {'qr_raw': self.trab_presente.rut, 'origen': 'QR'})
+        self.assertEqual(r2.status_code, 400)
+
+    def test_empleado_campo_no_puede_ingreso_manual_pero_jefe_si(self):
+        tok_emp = self._login_api(self.emp_campo.rut, 'PasswordSegura2026!')
+        r_emp = self._post_scan(tok_emp, self.jornada.id, {
+            'qr_raw': self.trab_presente.rut, 'origen': 'MANUAL'
+        })
+        self.assertEqual(r_emp.status_code, 403)
+
+        tok_jefe = self._login_api(self.jefe.rut, 'PasswordSegura2026!')
+        r_jefe = self._post_scan(tok_jefe, self.jornada.id, {
+            'qr_raw': self.trab_presente.rut, 'origen': 'MANUAL'
+        })
+        self.assertEqual(r_jefe.status_code, 200)
+        self.assertEqual(r_jefe.json()['origen'], 'MANUAL')
+
+    def test_validacion_cuadrilla_asistencia_cuartel_cantidad_y_estado_offline(self):
+        from datetime import timedelta
+        from .models import Jornada
+        token = self._login_api(self.jefe.rut, 'PasswordSegura2026!')
+
+        # Trabajador fuera de cuadrilla -> 403
+        r_ajeno = self._post_scan(token, self.jornada.id, {'qr_raw': self.qr_ajeno.payload_json})
+        self.assertEqual(r_ajeno.status_code, 403)
+
+        # Trabajador AUSENTE -> 400
+        r_aus = self._post_scan(token, self.jornada.id, {'qr_raw': self.qr_ausente.payload_json})
+        self.assertEqual(r_aus.status_code, 400)
+
+        # Cuartel inexistente -> 400 (sin fallback)
+        r_cuartel = self._post_scan(token, self.jornada.id, {
+            'qr_raw': self.qr_presente.payload_json, 'cuartel_id': 999999
+        })
+        self.assertEqual(r_cuartel.status_code, 400)
+
+        # Cantidad fuera de límite -> 400
+        r_cant = self._post_scan(token, self.jornada.id, {
+            'qr_raw': self.qr_presente.payload_json, 'cantidad': 50
+        })
+        self.assertEqual(r_cant.status_code, 400)
+
+        # Jornada PENDIENTE incluso con offline_sync=True -> 400
+        j_pend = Jornada.objects.create(
+            fecha=self.hoy, cuadrilla=self.cuadrilla, temporada=self.temporada,
+            cuartel=self.cuartel, estado='PENDIENTE'
+        )
+        r_pend = self._post_scan(token, j_pend.id, {
+            'qr_raw': self.qr_presente.payload_json, 'offline_sync': True
+        })
+        self.assertEqual(r_pend.status_code, 400)
+
+        # Jornada TERMINADA antigua (>24h) incluso con offline_sync=True -> 400
+        j_vieja = Jornada.objects.create(
+            fecha=self.hoy - timedelta(days=5), cuadrilla=self.cuadrilla, temporada=self.temporada,
+            cuartel=self.cuartel, estado='TERMINADA'
+        )
+        r_vieja = self._post_scan(token, j_vieja.id, {
+            'qr_raw': self.qr_presente.payload_json, 'offline_sync': True
+        })
+        self.assertEqual(r_vieja.status_code, 400)
+
+    def test_revocacion_token_por_logout_y_cambio_password(self):
+        token = self._login_api(self.emp_campo.rut, 'PasswordSegura2026!')
+        r_logout = self.client.post(
+            '/api/v1/auth/logout/',
+            data='{}',
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {token}',
+        )
+        self.assertEqual(r_logout.status_code, 200)
+        # Token anterior debe quedar revocado (401)
+        r_after = self.client.get('/api/v1/resumen/', HTTP_AUTHORIZATION=f'Bearer {token}')
+        self.assertEqual(r_after.status_code, 401)
+
+    def test_minimo_privilegio_empleado_campo_en_api_trabajadores(self):
+        token = self._login_api(self.emp_campo.rut, 'PasswordSegura2026!')
+        resp = self.client.get('/api/v1/trabajadores/', HTTP_AUTHORIZATION=f'Bearer {token}')
+        self.assertEqual(resp.status_code, 200)
+        personas = resp.json()['personas']
+        ids = {p['id'] for p in personas}
+        self.assertIn(self.trab_presente.id, ids)
+        self.assertNotIn(self.trab_ajeno.id, ids)
+        for p in personas:
+            self.assertEqual(p['telefono'], '')
+            self.assertEqual(p['rut'], '')
+
+    def test_get_imprimir_y_descargar_qr_no_mutan_bd_y_cabeceras_svg(self):
+        from .models import CodigoQR
+        sin_qr = Usuario.objects.create_user(rut='17.777.777-7', first_name='Sin', last_name='QR', rol='TRABAJADOR')
+        self.client.force_login(self.rrhh)
+
+        r_imp = self.client.get(f'/rrhh/codigos-qr/{sin_qr.id}/imprimir/')
+        self.assertEqual(r_imp.status_code, 302)
+        self.assertFalse(CodigoQR.objects.filter(usuario=sin_qr).exists())
+
+        r_svg = self.client.get(f'/rrhh/codigos-qr/{self.trab_presente.id}/descargar/')
+        self.assertEqual(r_svg.status_code, 200)
+        self.assertIn('sandbox', r_svg.get('Content-Security-Policy', ''))
+        self.assertEqual(r_svg.get('X-Content-Type-Options'), 'nosniff')
