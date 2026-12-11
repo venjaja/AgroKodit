@@ -104,6 +104,7 @@ urlpatterns = [
     path('jornadas/<int:jornada_pk>/asistencia/editar/', views.asistencia_jornada, {'modo': 'editar'}, name='editar_jornada_asistencia'),
     path('jornadas/<int:jornada_pk>/asistencia/termino/', views.asistencia_jornada, {'modo': 'termino'}, name='terminar_jornada_asistencia'),
     path('jornadas/<int:jornada_pk>/produccion/', views.registrar_produccion, name='registrar_produccion'),
+    path('jornadas/<int:jornada_pk>/capachos/editar/', views.editar_capachos_jornada, name='editar_capachos_jornada'),
     path('jornadas/<int:jornada_pk>/labor/', views.asignar_labor, name='asignar_labor'),
     path('jornadas/<int:jornada_pk>/calidad/', views.registrar_calidad, name='registrar_calidad'),
     path('jornadas/<int:jornada_pk>/observacion/', views.agregar_observacion, name='agregar_observacion'),
@@ -129,6 +130,7 @@ urlpatterns = [
     path('api/v1/jornadas/crear/', api_views.api_crear_jornada, name='api_crear_jornada'),
     path('api/v1/jornadas/<int:jornada_pk>/asistencia/', api_views.api_asistencia_jornada, name='api_asistencia_jornada'),
     path('api/v1/jornadas/<int:jornada_pk>/escanear-qr/', api_views.api_escanear_qr_capacho, name='api_escanear_qr_capacho'),
+    path('api/v1/jornadas/<int:jornada_pk>/terreno/', api_views.api_terreno_jornada, name='api_terreno_jornada'),
     path('api/v1/campo/', api_views.api_campo, name='api_campo'),
     path('api/v1/trabajadores/', api_views.api_trabajadores, name='api_trabajadores'),
 ]

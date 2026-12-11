@@ -30,11 +30,13 @@ from .models import (
     AsignacionEmpleadoLabor,
     CodigoQR,
     Contrato,
+    ControlCalidad,
     Cuadrilla,
     Cuartel,
     EscaneoQR,
     Huerto,
     Jornada,
+    Observacion,
     Predio,
     Produccion,
     Temporada,
@@ -48,7 +50,9 @@ from .views import (
     ROLES_VER_CAMPO,
     ROLES_VER_TRABAJADORES,
     _calcular_horas,
+    _jornadas_visibles_para,
     _parse_hora,
+    _usuario_puede_ver_jornada,
 )
 
 logger = logging.getLogger(__name__)
@@ -402,8 +406,9 @@ def api_terminar_labor(request, pk):
 
 @api_auth_requerida(roles_permitidos=ROLES_ESCANER_QR)
 def api_jornadas(request):
-    jornadas = Jornada.objects.select_related(
-        'cuadrilla', 'cuadrilla__jefe_cuadrilla', 'temporada', 'cuartel', 'cuartel__huerto'
+    user = request.api_user
+    jornadas = _jornadas_visibles_para(user).select_related(
+        'cuadrilla', 'cuadrilla__jefe_cuadrilla', 'temporada', 'cuartel', 'cuartel__huerto', 'planillero'
     ).annotate(
         total_capachos=Sum('producciones__capachos'),
         total_kilos=Sum('producciones__kilos'),
@@ -417,6 +422,7 @@ def api_jornadas(request):
     ).order_by('nombre')
     cuarteles = Cuartel.objects.select_related('huerto', 'huerto__predio').order_by('huerto__predio__nombre', 'nombre')
     temporadas = Temporada.objects.filter(activa=True).order_by('-fecha_inicio')
+    planilleros = Usuario.objects.filter(rol='EMPLEADO_CAMPO', is_active=True).order_by('first_name', 'last_name')
 
     return JsonResponse({
         'fecha_hoy': timezone.now().date().isoformat(),
@@ -430,6 +436,8 @@ def api_jornadas(request):
                 'cuadrilla_id': j.cuadrilla_id,
                 'cuadrilla': j.cuadrilla.nombre,
                 'jefe': j.cuadrilla.jefe_cuadrilla.get_full_name().strip() or j.cuadrilla.jefe_cuadrilla.rut,
+                'planillero_id': j.planillero_id,
+                'planillero': (j.planillero.get_full_name().strip() or j.planillero.rut) if j.planillero else '',
                 'cuartel_id': j.cuartel_id,
                 'cuartel': j.cuartel.nombre if j.cuartel else 'Sin cuartel',
                 'fruta': j.cuartel.huerto.tipo_fruta if j.cuartel else '',
@@ -468,6 +476,14 @@ def api_jornadas(request):
             {'id': t.id, 'nombre': t.nombre}
             for t in temporadas
         ],
+        'planilleros': [
+            {
+                'id': emp.id,
+                'nombre': emp.get_full_name().strip() or emp.rut,
+                'rut': emp.rut,
+            }
+            for emp in planilleros
+        ],
     })
 
 
@@ -504,23 +520,27 @@ def api_crear_jornada(request):
         temporada=temporada,
         cuartel=cuartel,
         estado='PENDIENTE',
+        creado_por=request.api_user,
     )
     return JsonResponse({
         'ok': True,
         'jornada_id': jornada.id,
         'estado': jornada.estado,
-        'mensaje': 'Jornada creada. Toma la asistencia para confirmar el inicio.',
+        'mensaje': 'Jornada creada. Asigna el planillero y toma la asistencia para confirmar el inicio.',
     }, status=201)
 
 
 @csrf_exempt
 @api_auth_requerida(roles_permitidos=ROLES_COSECHA_TERRENO)
 def api_asistencia_jornada(request, jornada_pk):
-    jornada = Jornada.objects.select_related('cuadrilla', 'cuartel').filter(pk=jornada_pk).first()
+    jornada = Jornada.objects.select_related('cuadrilla', 'cuartel', 'planillero').filter(pk=jornada_pk).first()
     if not jornada:
         return JsonResponse({'error': 'Jornada no encontrada.'}, status=404)
+    if not _usuario_puede_ver_jornada(request.api_user, jornada):
+        return JsonResponse({'error': 'No tienes permisos para operar esta jornada.'}, status=403)
 
     trabajadores = list(jornada.cuadrilla.trabajadores.all().order_by('first_name', 'last_name'))
+    planilleros = list(Usuario.objects.filter(rol='EMPLEADO_CAMPO', is_active=True).order_by('first_name', 'last_name'))
     hora_chile = (timezone.localtime() - timedelta(hours=1)).strftime('%H:%M')
 
     if request.method == 'GET':
@@ -560,6 +580,12 @@ def api_asistencia_jornada(request, jornada_pk):
             'estado': jornada.estado,
             'modo': modo,
             'hora_chile': hora_chile,
+            'planillero_id': jornada.planillero_id,
+            'planillero': (jornada.planillero.get_full_name().strip() or jornada.planillero.rut) if jornada.planillero else '',
+            'planilleros': [
+                {'id': emp.id, 'nombre': emp.get_full_name().strip() or emp.rut, 'rut': emp.rut}
+                for emp in planilleros
+            ],
             'trabajadores': filas,
         })
 
@@ -573,6 +599,19 @@ def api_asistencia_jornada(request, jornada_pk):
     modo = body.get('modo', 'inicio')
     registros = body.get('registros', [])
     por_id = {int(r['trabajador_id']): r for r in registros if 'trabajador_id' in r}
+
+    if modo in ('inicio', 'editar') and 'planillero_id' in body:
+        plan_id = body.get('planillero_id')
+        if plan_id not in (None, '', 0, '0'):
+            try:
+                plan_obj = Usuario.objects.filter(pk=int(plan_id), rol='EMPLEADO_CAMPO', is_active=True).first()
+                if plan_obj is None:
+                    return JsonResponse({'error': 'El planillero seleccionado no es un Empleado de Campo válido.'}, status=400)
+                jornada.planillero = plan_obj
+            except (TypeError, ValueError):
+                return JsonResponse({'error': 'ID de planillero inválido.'}, status=400)
+        else:
+            jornada.planillero = None
 
     for t in trabajadores:
         r = por_id.get(t.id, {})
@@ -600,8 +639,10 @@ def api_asistencia_jornada(request, jornada_pk):
 
     if modo == 'inicio':
         jornada.estado = 'INICIADA'
-        jornada.save(update_fields=['estado'])
-        msg = 'Inicio de jornada confirmado con asistencia.'
+        jornada.iniciada_por = request.api_user
+        jornada.save(update_fields=['estado', 'iniciada_por', 'planillero'])
+        extra_p = f" · Planillero: {jornada.planillero.get_full_name() or jornada.planillero.rut}" if jornada.planillero else ""
+        msg = f'Inicio de jornada confirmado con asistencia.{extra_p}'
     elif modo == 'termino':
         jornada.estado = 'TERMINADA'
         jornada.validada_por = request.api_user
@@ -609,11 +650,15 @@ def api_asistencia_jornada(request, jornada_pk):
         jornada.save(update_fields=['estado', 'validada_por', 'fecha_validacion'])
         msg = 'Término de jornada confirmado y horas calculadas automáticamente.'
     else:
+        if 'planillero_id' in body:
+            jornada.save(update_fields=['planillero'])
         msg = 'Asistencia y atrasos actualizados.'
 
     return JsonResponse({
         'ok': True,
         'estado': jornada.estado,
+        'planillero_id': jornada.planillero_id,
+        'planillero': (jornada.planillero.get_full_name().strip() or jornada.planillero.rut) if jornada.planillero else '',
         'mensaje': msg,
     })
 
@@ -626,9 +671,19 @@ def api_escanear_qr_capacho(request, jornada_pk):
     if request.method != 'POST':
         return JsonResponse({'error': 'Método no permitido.'}, status=405)
 
-    jornada = Jornada.objects.select_related('cuadrilla', 'cuartel').filter(pk=jornada_pk).first()
+    jornada = Jornada.objects.select_related('cuadrilla', 'cuartel', 'planillero').filter(pk=jornada_pk).first()
     if not jornada:
         return JsonResponse({'error': 'Jornada no encontrada.'}, status=404)
+    if not _usuario_puede_ver_jornada(request.api_user, jornada):
+        if request.api_user.rol == 'EMPLEADO_CAMPO':
+            return JsonResponse(
+                {'error': 'Solo el planillero asignado a esta jornada puede escanear QR aquí.'},
+                status=403,
+            )
+        return JsonResponse(
+            {'error': 'Solo puedes escanear capachos en jornadas creadas o iniciadas por ti.'},
+            status=403,
+        )
 
     body = _leer_json(request)
     es_sync_offline = bool(body.get('offline_sync', False))
@@ -883,6 +938,134 @@ def api_escanear_qr_capacho(request, jornada_pk):
     })
 
 
+@csrf_exempt
+@api_auth_requerida(roles_permitidos=ROLES_COSECHA_TERRENO)
+def api_terreno_jornada(request, jornada_pk):
+    """Consulta y registro de Control de Calidad/Mermas y Observaciones de Terreno desde la app móvil."""
+    jornada = Jornada.objects.select_related('cuadrilla', 'cuartel', 'planillero').filter(pk=jornada_pk).first()
+    if not jornada:
+        return JsonResponse({'error': 'Jornada no encontrada.'}, status=404)
+    if not _usuario_puede_ver_jornada(request.api_user, jornada):
+        return JsonResponse({'error': 'No tienes permisos para acceder a esta jornada.'}, status=403)
+
+    if request.method == 'GET':
+        cuarteles = Cuartel.objects.select_related('huerto', 'huerto__predio').order_by('huerto__predio__nombre', 'nombre')
+        calidades = jornada.controles_calidad.select_related('cuartel').order_by('-id')
+        observaciones = jornada.observaciones.select_related('creado_por').order_by('-fecha_creacion')
+        return JsonResponse({
+            'jornada_id': jornada.id,
+            'fecha': jornada.fecha.isoformat(),
+            'cuadrilla': jornada.cuadrilla.nombre,
+            'estado': jornada.estado,
+            'cuartel_id': jornada.cuartel_id,
+            'cuartel': jornada.cuartel.nombre if jornada.cuartel else 'Sin cuartel',
+            'planillero': (jornada.planillero.get_full_name().strip() or jornada.planillero.rut) if jornada.planillero else '',
+            'cuarteles': [
+                {'id': c.id, 'nombre': f"{c.nombre} ({c.huerto.tipo_fruta})", 'predio': c.huerto.predio.nombre}
+                for c in cuarteles
+            ],
+            'calidades': [
+                {
+                    'id': cc.id,
+                    'cuartel_id': cc.cuartel_id,
+                    'cuartel': cc.cuartel.nombre,
+                    'calidad': cc.calidad,
+                    'calidad_display': cc.get_calidad_display(),
+                    'kilos': float(cc.kilos),
+                    'kilos_perdidos': float(cc.kilos_perdidos),
+                    'motivo_perdida': cc.motivo_perdida or '',
+                }
+                for cc in calidades
+            ],
+            'observaciones': [
+                {
+                    'id': obs.id,
+                    'texto': obs.texto,
+                    'autor': obs.creado_por.get_full_name().strip() or obs.creado_por.rut,
+                    'fecha_creacion': timezone.localtime(obs.fecha_creacion).strftime('%d/%m/%Y %H:%M'),
+                }
+                for obs in observaciones
+            ],
+        })
+
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Método no permitido.'}, status=405)
+
+    if jornada.estado == 'TERMINADA':
+        return JsonResponse({'error': 'No se pueden agregar registros a una jornada terminada.'}, status=400)
+
+    body = _leer_json(request)
+    tipo = (body.get('tipo') or '').strip().lower()
+
+    if tipo == 'calidad':
+        calidad_val = (body.get('calidad') or '').strip().upper()
+        if calidad_val not in ('EXPORTACION', 'NACIONAL', 'DESCARTE'):
+            return JsonResponse({'error': 'Clasificación de calidad inválida.'}, status=400)
+
+        cuartel_id = body.get('cuartel_id') or jornada.cuartel_id
+        cuartel = Cuartel.objects.filter(pk=cuartel_id).first() if cuartel_id else None
+        if cuartel is None:
+            return JsonResponse({'error': 'Selecciona un cuartel válido.'}, status=400)
+
+        try:
+            kilos = Decimal(str(body.get('kilos', '0') or '0')).quantize(Decimal('0.01'))
+            kilos_perdidos = Decimal(str(body.get('kilos_perdidos', '0') or '0')).quantize(Decimal('0.01'))
+        except Exception:
+            return JsonResponse({'error': 'Los kilos ingresados deben ser valores numéricos válidos.'}, status=400)
+
+        if kilos < 0 or kilos_perdidos < 0:
+            return JsonResponse({'error': 'Los kilos no pueden ser negativos.'}, status=400)
+        if kilos == 0 and kilos_perdidos == 0:
+            return JsonResponse({'error': 'Ingresa kilos clasificados o kilos de merma mayores a 0.'}, status=400)
+
+        motivo = (body.get('motivo_perdida') or '').strip()
+        ctrl = ControlCalidad.objects.create(
+            jornada=jornada,
+            cuartel=cuartel,
+            calidad=calidad_val,
+            kilos=kilos,
+            kilos_perdidos=kilos_perdidos,
+            motivo_perdida=motivo or None,
+        )
+        return JsonResponse({
+            'ok': True,
+            'mensaje': 'Control de calidad y mermas registrado.',
+            'item': {
+                'id': ctrl.id,
+                'cuartel_id': ctrl.cuartel_id,
+                'cuartel': ctrl.cuartel.nombre,
+                'calidad': ctrl.calidad,
+                'calidad_display': ctrl.get_calidad_display(),
+                'kilos': float(ctrl.kilos),
+                'kilos_perdidos': float(ctrl.kilos_perdidos),
+                'motivo_perdida': ctrl.motivo_perdida or '',
+            },
+        }, status=201)
+
+    if tipo == 'observacion':
+        texto = (body.get('texto') or '').strip()
+        if not texto:
+            return JsonResponse({'error': 'Escribe el texto de la observación de terreno.'}, status=400)
+
+        obs = Observacion.objects.create(
+            jornada=jornada,
+            texto=texto,
+            creado_por=request.api_user,
+        )
+        return JsonResponse({
+            'ok': True,
+            'mensaje': 'Observación de terreno agregada.',
+            'item': {
+                'id': obs.id,
+                'texto': obs.texto,
+                'autor': obs.creado_por.get_full_name().strip() or obs.creado_por.rut,
+                'fecha_creacion': timezone.localtime(obs.fecha_creacion).strftime('%d/%m/%Y %H:%M'),
+            },
+        }, status=201)
+
+    return JsonResponse({'error': 'Tipo de registro inválido (usa "calidad" u "observacion").'}, status=400)
+
+
 # =====================================================================
 # CONSULTA DE CAMPO Y TRABAJADORES (SEGÚN RBAC)
 # =====================================================================
@@ -925,9 +1108,9 @@ def api_trabajadores(request):
     es_empleado_campo = (user.rol == 'EMPLEADO_CAMPO' and not user.is_superuser)
 
     if es_empleado_campo:
-        # Mínimo privilegio: EmpleadoCampo solo recibe trabajadores/contratistas de jornadas INICIADAS, sin teléfono
+        # Mínimo privilegio: EmpleadoCampo solo recibe trabajadores/contratistas de las jornadas INICIADAS donde es planillero
         cuadrillas_activas = list(
-            Jornada.objects.filter(estado='INICIADA').values_list('cuadrilla_id', flat=True).distinct()
+            Jornada.objects.filter(estado='INICIADA', planillero=user).values_list('cuadrilla_id', flat=True).distinct()
         )
         trab_ids = list(
             Usuario.objects.filter(

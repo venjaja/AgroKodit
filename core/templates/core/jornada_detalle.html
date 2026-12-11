@@ -29,11 +29,22 @@
         <div class="card"><div class="card-body py-3"><div class="subheader">Cuartel</div><div class="fw-semibold mt-2">{{ jornada.cuartel.nombre|default:"No asignado" }}</div></div></div>
     </div>
     <div class="col-6 col-md-3">
-        <div class="card"><div class="card-body py-3"><div class="subheader">Cierre / Responsable</div><div class="fw-semibold mt-2">{{ jornada.validada_por.get_full_name|default:"En curso" }}</div></div></div>
+        <div class="card">
+            <div class="card-body py-3">
+                <div class="subheader">Planillero (QR)</div>
+                <div class="fw-semibold mt-2">
+                    {% if jornada.planillero %}
+                        <span class="badge badge-lt-blue">{{ jornada.planillero.get_full_name|default:jornada.planillero.rut }}</span>
+                    {% else %}
+                        <span class="text-muted">Sin asignar</span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
     </div>
 </div>
 
-{% if jornada.estado != 'TERMINADA' %}
+{% if puede_operar_jornada and jornada.estado != 'TERMINADA' %}
 <div class="d-flex flex-wrap gap-2 mb-4">
     {% if jornada.estado == 'PENDIENTE' %}
         <a href="{% url 'iniciar_jornada_asistencia' jornada.pk %}" class="btn btn-primary">
@@ -41,7 +52,7 @@
         </a>
     {% else %}
         <a href="{% url 'editar_jornada_asistencia' jornada.pk %}" class="btn btn-white">
-            <i class="ti ti-user-check"></i> Asistencia / Atrasos
+            <i class="ti ti-user-check"></i> Asistencia / Planillero
         </a>
         <a href="{% url 'registrar_produccion' jornada.pk %}" class="btn btn-white">
             <i class="ti ti-package"></i> Producción
@@ -63,17 +74,19 @@
 <div class="card mb-3">
     <div class="card-header">
         <h3 class="card-title">Asistencia del Día (Entrada y Salida)</h3>
-        {% if jornada.estado == 'PENDIENTE' %}
-            <a href="{% url 'iniciar_jornada_asistencia' jornada.pk %}" class="btn btn-primary btn-sm">Tomar Asistencia</a>
-        {% elif jornada.estado == 'INICIADA' %}
-            <div class="d-flex gap-2">
-                <a href="{% url 'editar_jornada_asistencia' jornada.pk %}" class="btn btn-white btn-sm">
-                    <i class="ti ti-clock-edit"></i> Registrar Atrasos
-                </a>
-                <a href="{% url 'terminar_jornada_asistencia' jornada.pk %}" class="btn btn-accent btn-sm">
-                    <i class="ti ti-flag-check"></i> Terminar Jornada
-                </a>
-            </div>
+        {% if puede_operar_jornada %}
+            {% if jornada.estado == 'PENDIENTE' %}
+                <a href="{% url 'iniciar_jornada_asistencia' jornada.pk %}" class="btn btn-primary btn-sm">Tomar Asistencia</a>
+            {% elif jornada.estado == 'INICIADA' %}
+                <div class="d-flex gap-2">
+                    <a href="{% url 'editar_jornada_asistencia' jornada.pk %}" class="btn btn-white btn-sm">
+                        <i class="ti ti-clock-edit"></i> Registrar Atrasos
+                    </a>
+                    <a href="{% url 'terminar_jornada_asistencia' jornada.pk %}" class="btn btn-accent btn-sm">
+                        <i class="ti ti-flag-check"></i> Terminar Jornada
+                    </a>
+                </div>
+            {% endif %}
         {% endif %}
     </div>
     <div class="table-responsive">
@@ -112,9 +125,18 @@
 
 <!-- Producción -->
 <div class="card mb-3">
-    <div class="card-header">
-        <h3 class="card-title">Producción y Cosecha (Capachos de 4,5 kg)</h3>
-        {% if jornada.estado == 'INICIADA' %}<a href="{% url 'registrar_produccion' jornada.pk %}" class="btn btn-white btn-sm">Registrar Capachos</a>{% endif %}
+    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <h3 class="card-title mb-0">Producción y Cosecha (Capachos de 4,5 kg)</h3>
+        <div class="d-flex flex-wrap gap-2">
+            {% if puede_editar_capachos %}
+            <a href="{% url 'editar_capachos_jornada' jornada.pk %}" class="btn btn-primary btn-sm">
+                <i class="ti ti-edit"></i> Editar Capachos
+            </a>
+            {% endif %}
+            {% if puede_operar_jornada and jornada.estado == 'INICIADA' %}
+            <a href="{% url 'registrar_produccion' jornada.pk %}" class="btn btn-white btn-sm">Registrar Capachos</a>
+            {% endif %}
+        </div>
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle">
@@ -155,7 +177,7 @@
 <div class="card mb-3">
     <div class="card-header">
         <h3 class="card-title">Control de Calidad y Mermas</h3>
-        {% if jornada.estado == 'INICIADA' %}<a href="{% url 'registrar_calidad' jornada.pk %}" class="btn btn-white btn-sm">Registrar</a>{% endif %}
+        {% if puede_operar_jornada and jornada.estado == 'INICIADA' %}<a href="{% url 'registrar_calidad' jornada.pk %}" class="btn btn-white btn-sm">Registrar</a>{% endif %}
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle">
@@ -181,14 +203,14 @@
 <div class="card">
     <div class="card-header">
         <h3 class="card-title">Observaciones de Terreno</h3>
-        {% if jornada.estado == 'INICIADA' %}<a href="{% url 'agregar_observacion' jornada.pk %}" class="btn btn-white btn-sm">Agregar</a>{% endif %}
+        {% if puede_operar_jornada and jornada.estado == 'INICIADA' %}<a href="{% url 'agregar_observacion' jornada.pk %}" class="btn btn-white btn-sm">Agregar</a>{% endif %}
     </div>
     <div class="card-body">
         {% for o in observaciones %}
         <div class="p-3 rounded border mb-2" style="border-color: var(--tblr-border-color) !important;">
             <div class="d-flex justify-content-between align-items-center">
                 <small class="text-muted fw-medium">{{ o.creado_por.get_full_name|default:o.creado_por.rut }} · {{ o.fecha_creacion|date:"d/m/Y H:i" }}</small>
-                {% if jornada.estado != 'TERMINADA' %}
+                {% if puede_operar_jornada and jornada.estado != 'TERMINADA' %}
                 <form method="POST" action="{% url 'eliminar_observacion' o.pk %}" class="d-inline">
                     {% csrf_token %}
                     <button class="btn btn-white btn-sm text-danger py-0 px-2" title="Eliminar observación"><i class="ti ti-x"></i></button>

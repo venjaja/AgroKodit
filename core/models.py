@@ -295,6 +295,31 @@ class Jornada(models.Model):
     cuartel = models.ForeignKey(Cuartel, on_delete=models.SET_NULL, null=True, blank=True,
                                 related_name='jornadas', verbose_name="Cuartel asignado")
     estado = models.CharField(max_length=20, choices=ESTADOS, default='PENDIENTE')
+    planillero = models.ForeignKey(
+        Usuario,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='jornadas_como_planillero',
+        limit_choices_to={'rol': 'EMPLEADO_CAMPO'},
+        verbose_name="Planillero asignado (Escáner QR)",
+    )
+    creado_por = models.ForeignKey(
+        Usuario,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='jornadas_creadas',
+        verbose_name="Creada por",
+    )
+    iniciada_por = models.ForeignKey(
+        Usuario,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='jornadas_iniciadas',
+        verbose_name="Iniciada por",
+    )
     validada_por = models.ForeignKey(Usuario, on_delete=models.SET_NULL, null=True, blank=True,
                                      related_name='jornadas_validadas')
     fecha_validacion = models.DateTimeField(null=True, blank=True)

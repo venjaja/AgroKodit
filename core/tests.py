@@ -130,7 +130,8 @@ class SeguridadQRIntegrationTest(TestCase):
 
         self.jornada = Jornada.objects.create(
             fecha=self.hoy, cuadrilla=self.cuadrilla, temporada=self.temporada,
-            cuartel=self.cuartel, estado='INICIADA'
+            cuartel=self.cuartel, estado='INICIADA',
+            planillero=self.emp_campo, creado_por=self.jefe, iniciada_por=self.jefe,
         )
         Asistencia.objects.create(jornada=self.jornada, trabajador=self.trab_presente, estado='PRESENTE')
         Asistencia.objects.create(jornada=self.jornada, trabajador=self.trab_ausente, estado='AUSENTE')
@@ -233,7 +234,7 @@ class SeguridadQRIntegrationTest(TestCase):
         # Jornada PENDIENTE incluso con offline_sync=True -> 400
         j_pend = Jornada.objects.create(
             fecha=self.hoy, cuadrilla=self.cuadrilla, temporada=self.temporada,
-            cuartel=self.cuartel, estado='PENDIENTE'
+            cuartel=self.cuartel, estado='PENDIENTE', creado_por=self.jefe
         )
         r_pend = self._post_scan(token, j_pend.id, {
             'qr_raw': self.qr_presente.payload_json, 'offline_sync': True
@@ -243,7 +244,7 @@ class SeguridadQRIntegrationTest(TestCase):
         # Jornada TERMINADA antigua (>24h) incluso con offline_sync=True -> 400
         j_vieja = Jornada.objects.create(
             fecha=self.hoy - timedelta(days=5), cuadrilla=self.cuadrilla, temporada=self.temporada,
-            cuartel=self.cuartel, estado='TERMINADA'
+            cuartel=self.cuartel, estado='TERMINADA', creado_por=self.jefe, iniciada_por=self.jefe
         )
         r_vieja = self._post_scan(token, j_vieja.id, {
             'qr_raw': self.qr_presente.payload_json, 'offline_sync': True
@@ -288,3 +289,119 @@ class SeguridadQRIntegrationTest(TestCase):
         self.assertEqual(r_svg.status_code, 200)
         self.assertIn('sandbox', r_svg.get('Content-Security-Policy', ''))
         self.assertEqual(r_svg.get('X-Content-Type-Options'), 'nosniff')
+
+    def test_planillero_visibilidad_jefes_capachos_gerente_y_terreno_movil(self):
+        from .models import ControlCalidad, Jornada, Observacion, Produccion
+        otro_jefe = Usuario.objects.create_user(
+            rut='18.888.888-8', first_name='Otro', last_name='Jefe',
+            email='otrojefe@agrokodit.cl', password='PasswordSegura2026!', rol='JEFE_CAMPO'
+        )
+        otro_emp = Usuario.objects.create_user(
+            rut='19.999.999-9', first_name='Otro', last_name='Planillero',
+            email='otroemp@agrokodit.cl', password='PasswordSegura2026!', rol='EMPLEADO_CAMPO'
+        )
+        gerente = Usuario.objects.create_user(
+            rut='10.101.010-0', first_name='Gerente', last_name='Campo',
+            email='gerente@agrokodit.cl', password='PasswordSegura2026!', rol='GERENTE_CAMPO'
+        )
+
+        # 1. Otro empleado de campo NO asignado como planillero no ve la jornada ni puede escanear
+        tok_otro_emp = self._login_api(otro_emp.rut, 'PasswordSegura2026!')
+        r_j_emp = self.client.get('/api/v1/jornadas/', HTTP_AUTHORIZATION=f'Bearer {tok_otro_emp}')
+        self.assertEqual(r_j_emp.status_code, 200)
+        self.assertEqual(len(r_j_emp.json()['jornadas']), 0)
+        r_scan_denied = self._post_scan(tok_otro_emp, self.jornada.id, {
+            'qr_raw': self.qr_presente.payload_json, 'origen': 'QR'
+        })
+        self.assertEqual(r_scan_denied.status_code, 403)
+
+        # 2. Otro jefe de campo NO ve la jornada que no creó/inició
+        tok_otro_jefe = self._login_api(otro_jefe.rut, 'PasswordSegura2026!')
+        r_j_otro = self.client.get('/api/v1/jornadas/', HTTP_AUTHORIZATION=f'Bearer {tok_otro_jefe}')
+        self.assertEqual(r_j_otro.status_code, 200)
+        self.assertEqual(len(r_j_otro.json()['jornadas']), 0)
+        r_terreno_denied = self.client.get(
+            f'/api/v1/jornadas/{self.jornada.id}/terreno/',
+            HTTP_AUTHORIZATION=f'Bearer {tok_otro_jefe}',
+        )
+        self.assertEqual(r_terreno_denied.status_code, 403)
+
+        # 3. Jefe dueño asigna planillero al iniciar nueva jornada vía API móvil
+        tok_jefe = self._login_api(self.jefe.rut, 'PasswordSegura2026!')
+        r_crea = self.client.post(
+            '/api/v1/jornadas/crear/',
+            data=self.json.dumps({
+                'fecha': self.hoy.isoformat(),
+                'cuadrilla_id': self.cuadrilla.id,
+                'cuartel_id': self.cuartel.id,
+                'temporada_id': self.temporada.id,
+            }),
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {tok_jefe}',
+        )
+        self.assertEqual(r_crea.status_code, 201)
+        nueva_id = r_crea.json()['jornada_id']
+        r_ini = self.client.post(
+            f'/api/v1/jornadas/{nueva_id}/asistencia/',
+            data=self.json.dumps({
+                'modo': 'inicio',
+                'planillero_id': otro_emp.id,
+                'registros': [{'trabajador_id': self.trab_presente.id, 'presente': True, 'hora_entrada': '08:00'}],
+            }),
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {tok_jefe}',
+        )
+        self.assertEqual(r_ini.status_code, 200)
+        j_nueva = Jornada.objects.get(pk=nueva_id)
+        self.assertEqual(j_nueva.planillero_id, otro_emp.id)
+        self.assertEqual(j_nueva.iniciada_por_id, self.jefe.id)
+
+        # Ahora otro_emp SÍ ve únicamente su jornada asignada
+        r_j_emp2 = self.client.get('/api/v1/jornadas/', HTTP_AUTHORIZATION=f'Bearer {tok_otro_emp}')
+        self.assertEqual([x['id'] for x in r_j_emp2.json()['jornadas']], [nueva_id])
+
+        # 4. Jefe registra Control de Calidad y Observación vía API móvil
+        r_cal = self.client.post(
+            f'/api/v1/jornadas/{self.jornada.id}/terreno/',
+            data=self.json.dumps({
+                'tipo': 'calidad', 'cuartel_id': self.cuartel.id, 'calidad': 'EXPORTACION',
+                'kilos': 90.5, 'kilos_perdidos': 4.5, 'motivo_perdida': 'Golpe de traslado',
+            }),
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {tok_jefe}',
+        )
+        self.assertEqual(r_cal.status_code, 201)
+        self.assertEqual(ControlCalidad.objects.filter(jornada=self.jornada).count(), 1)
+
+        r_obs = self.client.post(
+            f'/api/v1/jornadas/{self.jornada.id}/terreno/',
+            data=self.json.dumps({'tipo': 'observacion', 'texto': 'Buen ritmo de cosecha en hilera 2'}),
+            content_type='application/json',
+            HTTP_AUTHORIZATION=f'Bearer {tok_jefe}',
+        )
+        self.assertEqual(r_obs.status_code, 201)
+        self.assertEqual(Observacion.objects.filter(jornada=self.jornada).count(), 1)
+
+        # 5. Edición de capachos en web: bloqueada para JEFE_CAMPO, permitida solo para GERENTE_CAMPO
+        prod = Produccion.objects.create(
+            jornada=self.jornada, trabajador=self.trab_presente, cuartel=self.cuartel,
+            capachos=4, registrado_por=self.emp_campo
+        )
+        self.client.force_login(self.jefe)
+        r_den_web = self.client.post(
+            f'/jornadas/{self.jornada.id}/capachos/editar/',
+            data={'accion': 'actualizar', f'capachos_{prod.id}': '99'},
+        )
+        self.assertIn(r_den_web.status_code, (302, 403))
+        prod.refresh_from_db()
+        self.assertEqual(prod.capachos, 4)
+
+        self.client.force_login(gerente)
+        r_ok_web = self.client.post(
+            f'/jornadas/{self.jornada.id}/capachos/editar/',
+            data={'accion': 'actualizar', f'capachos_{prod.id}': '7'},
+        )
+        self.assertEqual(r_ok_web.status_code, 302)
+        prod.refresh_from_db()
+        self.assertEqual(prod.capachos, 7)
+        self.assertEqual(float(prod.kilos), 31.5)

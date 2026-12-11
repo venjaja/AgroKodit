@@ -1,0 +1,197 @@
+{% extends 'core/base.html' %}
+{% block title %}Editar Capachos · Jornada {{ jornada.fecha }} - AgroKODIT{% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+    <div>
+        <div class="page-pretitle">Gerencia de Campo · Corrección de Producción</div>
+        <h2 class="page-title">Editar Capachos — Jornada {{ jornada.fecha }} ({{ jornada.cuadrilla.nombre }})</h2>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <span class="badge badge-lt-blue px-3 py-2">Exclusivo Gerente de Campo</span>
+        <a href="{% url 'detalle_jornada' jornada.pk %}" class="btn btn-white btn-sm">
+            <i class="ti ti-arrow-left"></i> Volver al Detalle
+        </a>
+    </div>
+</div>
+
+<!-- KPIs en vivo -->
+<div class="row g-3 mb-3">
+    <div class="col-6 col-md-4">
+        <div class="card">
+            <div class="card-body py-3">
+                <div class="subheader">Total Capachos (en vivo)</div>
+                <div class="kpi-value mt-1" id="kpiTotalCapachos" style="color: var(--ak-fruta-viva, #E67E22);">{{ total_capachos }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4">
+        <div class="card">
+            <div class="card-body py-3">
+                <div class="subheader">Total Kilos (4,5 kg / cap.)</div>
+                <div class="kpi-value mt-1" id="kpiTotalKilos" style="color: var(--tblr-primary);">{{ total_kilos }} kg</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-md-4">
+        <div class="card">
+            <div class="card-body py-3">
+                <div class="subheader">Planillero / Estado</div>
+                <div class="fw-semibold mt-2">
+                    {{ jornada.planillero.get_full_name|default:"Sin planillero" }} ·
+                    <span class="badge badge-lt-gray">{{ jornada.get_estado_display }}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="alert ak-alert mb-3 small">
+    <i class="ti ti-info-circle me-1"></i>
+    Modifica la cantidad de <strong>capachos (4,5 kg c/u)</strong> y los kilos se recalcularán automáticamente al guardar. Si dejas un registro en <strong>0</strong>, esa fila se eliminará de la jornada.
+</div>
+
+<!-- Tabla editable de registros existentes -->
+<div class="card mb-4">
+    <div class="card-header">
+        <h3 class="card-title">Capachos Registrados en la Jornada</h3>
+    </div>
+    <form method="POST">
+        {% csrf_token %}
+        <input type="hidden" name="accion" value="actualizar">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Trabajador</th>
+                        <th>RUT</th>
+                        <th>Cuartel</th>
+                        <th>Registrado / Escaneado por</th>
+                        <th style="width: 150px;">Capachos (4,5 kg)</th>
+                        <th style="width: 140px;">Kilos (Auto)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for p in producciones %}
+                <tr>
+                    <td class="fw-medium">{{ p.trabajador.get_full_name|default:p.trabajador.rut }}</td>
+                    <td class="text-muted small">{{ p.trabajador.rut }}</td>
+                    <td class="text-muted">{{ p.cuartel.nombre }}</td>
+                    <td>
+                        {% if p.registrado_por %}
+                            <span class="small fw-medium">{{ p.registrado_por.get_full_name|default:p.registrado_por.rut }}</span>
+                            <span class="badge badge-lt-blue ms-1" style="font-size: 0.68rem;">{{ p.registrado_por.get_rol_display }}</span>
+                        {% else %}
+                            <span class="text-muted">—</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <input
+                            type="number"
+                            name="capachos_{{ p.id }}"
+                            class="form-control form-control-sm js-capachos-input"
+                            min="0"
+                            step="1"
+                            value="{{ p.capachos }}"
+                            data-kilos-target="kilos_{{ p.id }}"
+                        >
+                    </td>
+                    <td>
+                        <span class="fw-semibold" style="color: var(--tblr-primary);" id="kilos_{{ p.id }}">
+                            {{ p.kilos }} kg
+                        </span>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-4">
+                        No hay capachos registrados en esta jornada todavía. Puedes agregar uno abajo.
+                    </td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if producciones %}
+        <div class="card-body border-top d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-color: var(--tblr-border-color) !important;">
+            <a href="{% url 'detalle_jornada' jornada.pk %}" class="btn btn-white">Cancelar</a>
+            <button type="submit" class="btn btn-primary">
+                <i class="ti ti-device-floppy"></i> Guardar Cambios en Capachos
+            </button>
+        </div>
+        {% endif %}
+    </form>
+</div>
+
+<!-- Formulario para agregar un registro faltante -->
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">Agregar Registro de Capachos Faltante</h3>
+    </div>
+    <div class="card-body">
+        <form method="POST" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="agregar">
+            <div class="col-md-5">
+                <label class="form-label small fw-semibold" for="nuevo_trabajador_id">Trabajador de la cuadrilla</label>
+                <select name="nuevo_trabajador_id" id="nuevo_trabajador_id" class="form-select" required>
+                    <option value="">— Seleccionar trabajador —</option>
+                    {% for t in trabajadores_cuadrilla %}
+                    <option value="{{ t.id }}">{{ t.get_full_name|default:t.rut }} ({{ t.rut }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-semibold" for="nuevo_cuartel_id">Cuartel</label>
+                <select name="nuevo_cuartel_id" id="nuevo_cuartel_id" class="form-select" required>
+                    {% for c in cuarteles %}
+                    <option value="{{ c.id }}" {% if jornada.cuartel_id == c.id %}selected{% endif %}>
+                        {{ c.nombre }} ({{ c.huerto.predio.nombre }})
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold" for="nuevo_capachos">Capachos</label>
+                <input type="number" name="nuevo_capachos" id="nuevo_capachos" class="form-control" min="1" value="1" required>
+            </div>
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-accent w-100">
+                    <i class="ti ti-plus"></i> Agregar
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const PESO = 4.5;
+    const inputs = Array.from(document.querySelectorAll('.js-capachos-input'));
+    const kpiCap = document.getElementById('kpiTotalCapachos');
+    const kpiKg = document.getElementById('kpiTotalKilos');
+
+    function recalcular() {
+        let totalCap = 0;
+        inputs.forEach(function(inp) {
+            const val = Math.max(0, parseInt(inp.value || '0', 10) || 0);
+            totalCap += val;
+            const targetId = inp.getAttribute('data-kilos-target');
+            const span = document.getElementById(targetId);
+            if (span) {
+                span.textContent = (val * PESO).toFixed(2) + ' kg';
+                span.classList.toggle('text-danger', val === 0);
+            }
+        });
+        if (kpiCap) kpiCap.textContent = String(totalCap);
+        if (kpiKg) kpiKg.textContent = (totalCap * PESO).toFixed(2) + ' kg';
+    }
+
+    inputs.forEach(function(inp) {
+        inp.addEventListener('input', recalcular);
+    });
+});
+</script>
+{% endblock %}

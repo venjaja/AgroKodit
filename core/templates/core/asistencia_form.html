@@ -51,6 +51,31 @@
 <div class="card">
     <form method="POST">
         {% csrf_token %}
+        {% if modo == 'inicio' or modo == 'editar' %}
+        <div class="card-body border-bottom" style="border-color: var(--tblr-border-color) !important; background-color: var(--tblr-bg-surface-secondary);">
+            <div class="row align-items-center g-3">
+                <div class="col-md-5">
+                    <div class="fw-semibold d-flex align-items-center gap-2">
+                        <i class="ti ti-qrcode text-primary"></i>
+                        <span>Planillero asignado (Escáner QR de Capachos)</span>
+                    </div>
+                    <div class="small text-muted">
+                        Empleado de Campo que escaneará los QR de los trabajadores al entregar cada capacho (4,5 kg). Solo este empleado verá la jornada en su escáner.
+                    </div>
+                </div>
+                <div class="col-md-7">
+                    <select name="planillero_id" id="planillero_id" class="form-select">
+                        <option value="">— Sin planillero asignado (solo Jefes/Gerentes escanean) —</option>
+                        {% for emp in planilleros %}
+                        <option value="{{ emp.id }}" {% if jornada.planillero_id == emp.id %}selected{% endif %}>
+                            {{ emp.get_full_name|default:emp.rut }} ({{ emp.rut }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+        </div>
+        {% endif %}
         <div class="table-responsive">
             <table class="table table-hover align-middle">
                 <thead>

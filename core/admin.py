@@ -79,8 +79,8 @@ class AsignacionEmpleadoLaborAdmin(admin.ModelAdmin):
 
 @admin.register(Jornada)
 class JornadaAdmin(admin.ModelAdmin):
-    list_display = ('fecha', 'cuadrilla', 'temporada', 'cuartel', 'estado', 'validada_por')
-    list_filter = ('estado', 'temporada', 'cuadrilla')
+    list_display = ('fecha', 'cuadrilla', 'temporada', 'cuartel', 'estado', 'planillero', 'creado_por', 'iniciada_por', 'validada_por')
+    list_filter = ('estado', 'temporada', 'cuadrilla', 'planillero')
     date_hierarchy = 'fecha'
 
 

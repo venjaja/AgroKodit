@@ -1190,6 +1190,31 @@ def historial_labores(request):
 # OPERACIONES DE CAMPO: PANEL JEFE CAMPO Y JORNADAS (INICIO / TÉRMINO)
 # =====================================================================
 
+def _jornadas_visibles_para(user):
+    """Regla de visibilidad de jornadas por rol:
+    - ADMIN / GERENTE_CAMPO / superuser: todas las jornadas.
+    - JEFE_CAMPO: solo jornadas que creó o inició él mismo.
+    - EMPLEADO_CAMPO: solo jornadas donde está asignado como planillero.
+    """
+    if user.is_superuser or user.rol in ('ADMIN', 'GERENTE_CAMPO'):
+        return Jornada.objects.all()
+    if user.rol == 'JEFE_CAMPO':
+        return Jornada.objects.filter(Q(creado_por=user) | Q(iniciada_por=user))
+    if user.rol == 'EMPLEADO_CAMPO':
+        return Jornada.objects.filter(planillero=user)
+    return Jornada.objects.none()
+
+
+def _usuario_puede_ver_jornada(user, jornada):
+    if user.is_superuser or user.rol in ('ADMIN', 'GERENTE_CAMPO'):
+        return True
+    if user.rol == 'JEFE_CAMPO':
+        return jornada.creado_por_id == user.id or jornada.iniciada_por_id == user.id
+    if user.rol == 'EMPLEADO_CAMPO':
+        return jornada.planillero_id == user.id
+    return False
+
+
 @login_required
 @rol_requerido(roles_permitidos=ROLES_COSECHA_TERRENO)
 def panel_jefe(request):
@@ -1201,9 +1226,9 @@ def panel_jefe(request):
             mis_cuadrillas = Cuadrilla.objects.all()
 
     hoy = timezone.now().date()
-    jornadas_hoy = Jornada.objects.filter(
-        cuadrilla__in=mis_cuadrillas, fecha=hoy
-    ).select_related('cuadrilla', 'cuartel')
+    jornadas_hoy = _jornadas_visibles_para(request.user).filter(
+        fecha=hoy
+    ).select_related('cuadrilla', 'cuartel', 'planillero')
 
     context = {
         'cuadrillas': mis_cuadrillas,
@@ -1214,12 +1239,16 @@ def panel_jefe(request):
 
 
 @login_required
-@rol_requerido(roles_permitidos=ROLES_COSECHA_TERRENO)
+@rol_requerido(roles_permitidos=['ADMIN', 'GERENTE_CAMPO', 'JEFE_CAMPO', 'EMPLEADO_CAMPO'])
 def lista_jornadas(request):
-    jornadas = Jornada.objects.select_related(
-        'cuadrilla', 'cuadrilla__jefe_cuadrilla', 'temporada', 'cuartel'
-    ).order_by('-fecha')
-    return render(request, 'core/jornadas_list.html', {'jornadas': jornadas})
+    jornadas = _jornadas_visibles_para(request.user).select_related(
+        'cuadrilla', 'cuadrilla__jefe_cuadrilla', 'temporada', 'cuartel', 'planillero', 'creado_por', 'iniciada_por'
+    ).order_by('-fecha', '-id')
+    puede_crear_jornada = request.user.is_superuser or request.user.rol in ROLES_COSECHA_TERRENO
+    return render(request, 'core/jornadas_list.html', {
+        'jornadas': jornadas,
+        'puede_crear_jornada': puede_crear_jornada,
+    })
 
 
 @login_required
@@ -1232,8 +1261,9 @@ def crear_jornada(request):
         if form.is_valid():
             jornada = form.save(commit=False)
             jornada.estado = 'PENDIENTE'
+            jornada.creado_por = request.user
             jornada.save()
-            messages.info(request, 'Toma la asistencia de entrada de la cuadrilla y pulsa "Confirmar Inicio".')
+            messages.info(request, 'Asigna el planillero, toma la asistencia de entrada y pulsa "Confirmar Inicio".')
             return redirect('iniciar_jornada_asistencia', jornada_pk=jornada.pk)
         else:
             messages.error(request, 'Por favor corrige los errores del formulario.')
@@ -1245,9 +1275,18 @@ def crear_jornada(request):
 
 
 @login_required
-@rol_requerido(roles_permitidos=ROLES_COSECHA_TERRENO)
+@rol_requerido(roles_permitidos=['ADMIN', 'GERENTE_CAMPO', 'JEFE_CAMPO', 'EMPLEADO_CAMPO'])
 def detalle_jornada(request, pk):
-    jornada = get_object_or_404(Jornada, pk=pk)
+    jornada = get_object_or_404(
+        Jornada.objects.select_related('cuadrilla', 'temporada', 'cuartel', 'planillero', 'creado_por', 'iniciada_por', 'validada_por'),
+        pk=pk,
+    )
+    if not _usuario_puede_ver_jornada(request.user, jornada):
+        messages.warning(request, 'No tienes permisos para ver esta jornada.')
+        if request.user.rol == 'EMPLEADO_CAMPO':
+            return redirect('panel_empleado_campo')
+        return redirect('lista_jornadas')
+
     asistencias = jornada.asistencias.select_related('trabajador').all()
     producciones = jornada.producciones.select_related('trabajador', 'collera', 'cuartel', 'registrado_por').all()
     asignaciones = jornada.asignaciones.select_related('trabajador', 'collera', 'labor', 'cuartel').all()
@@ -1257,6 +1296,9 @@ def detalle_jornada(request, pk):
     total_kilos = producciones.aggregate(total=Sum('kilos'))['total'] or 0
     total_capachos = producciones.aggregate(total=Sum('capachos'))['total'] or 0
     total_presentes = asistencias.filter(estado='PRESENTE').count()
+
+    puede_operar_jornada = request.user.is_superuser or request.user.rol in ROLES_COSECHA_TERRENO
+    puede_editar_capachos = request.user.is_superuser or request.user.rol == 'GERENTE_CAMPO'
 
     context = {
         'jornada': jornada,
@@ -1268,8 +1310,114 @@ def detalle_jornada(request, pk):
         'total_kilos': total_kilos,
         'total_capachos': total_capachos,
         'total_presentes': total_presentes,
+        'puede_operar_jornada': puede_operar_jornada,
+        'puede_editar_capachos': puede_editar_capachos,
     }
     return render(request, 'core/jornada_detalle.html', context)
+
+
+@login_required
+@rol_requerido(roles_permitidos=['GERENTE_CAMPO'])
+def editar_capachos_jornada(request, jornada_pk):
+    """Página exclusiva para el Gerente de Campo para corregir o ajustar los capachos registrados en una jornada."""
+    jornada = get_object_or_404(
+        Jornada.objects.select_related('cuadrilla', 'temporada', 'cuartel', 'planillero'),
+        pk=jornada_pk,
+    )
+    producciones = list(
+        jornada.producciones.select_related('trabajador', 'cuartel', 'registrado_por')
+        .filter(collera__isnull=True)
+        .order_by('trabajador__last_name', 'trabajador__first_name', 'id')
+    )
+    trabajadores_cuadrilla = jornada.cuadrilla.trabajadores.filter(is_active=True).order_by('first_name', 'last_name')
+    cuarteles = Cuartel.objects.select_related('huerto', 'huerto__predio').order_by('huerto__predio__nombre', 'nombre')
+
+    if request.method == 'POST':
+        accion = request.POST.get('accion', 'actualizar')
+        if accion == 'agregar':
+            trab_id = request.POST.get('nuevo_trabajador_id', '').strip()
+            cuart_id = request.POST.get('nuevo_cuartel_id', '').strip()
+            cap_raw = request.POST.get('nuevo_capachos', '').strip()
+            try:
+                cap_num = int(cap_raw)
+            except (TypeError, ValueError):
+                cap_num = 0
+            trab = trabajadores_cuadrilla.filter(pk=trab_id).first() if trab_id.isdigit() else None
+            cuart = Cuartel.objects.filter(pk=cuart_id).first() if cuart_id.isdigit() else jornada.cuartel
+            if not trab:
+                messages.error(request, 'Selecciona un trabajador válido de la cuadrilla.')
+            elif not cuart:
+                messages.error(request, 'Selecciona un cuartel válido.')
+            elif cap_num < 1:
+                messages.error(request, 'Debes ingresar al menos 1 capacho.')
+            else:
+                prod_ex = Produccion.objects.filter(
+                    jornada=jornada,
+                    trabajador=trab,
+                    cuartel=cuart,
+                    collera__isnull=True,
+                    registrado_por=request.user,
+                ).first()
+                if prod_ex:
+                    prod_ex.capachos += cap_num
+                    prod_ex.save()
+                else:
+                    Produccion.objects.create(
+                        jornada=jornada,
+                        trabajador=trab,
+                        cuartel=cuart,
+                        capachos=cap_num,
+                        registrado_por=request.user,
+                    )
+                messages.success(
+                    request,
+                    f'Se agregaron {cap_num} capacho(s) ({Decimal(cap_num) * Produccion.PESO_CAPACHO_KG:.2f} kg) para {trab.get_full_name() or trab.rut}.',
+                )
+            return redirect('editar_capachos_jornada', jornada_pk=jornada.pk)
+
+        actualizados = 0
+        eliminados = 0
+        for p in producciones:
+            val_raw = request.POST.get(f'capachos_{p.id}', '').strip()
+            if val_raw == '':
+                continue
+            try:
+                nuevo_cap = int(val_raw)
+            except ValueError:
+                continue
+            if nuevo_cap < 0:
+                continue
+            if nuevo_cap == 0:
+                p.delete()
+                eliminados += 1
+            elif nuevo_cap != p.capachos:
+                p.capachos = nuevo_cap
+                p.save()  # Recalcula kilos = capachos * 4.50 automáticamente
+                actualizados += 1
+
+        partes = []
+        if actualizados:
+            partes.append(f'{actualizados} registro(s) actualizado(s)')
+        if eliminados:
+            partes.append(f'{eliminados} registro(s) eliminado(s) por quedar en 0')
+        if partes:
+            messages.success(request, 'Capachos ajustados: ' + ' y '.join(partes) + '.')
+        else:
+            messages.info(request, 'No se realizaron cambios en los capachos.')
+        return redirect('detalle_jornada', pk=jornada.pk)
+
+    total_capachos = sum(p.capachos for p in producciones)
+    total_kilos = sum(p.kilos for p in producciones)
+
+    return render(request, 'core/editar_capachos_jornada.html', {
+        'jornada': jornada,
+        'producciones': producciones,
+        'trabajadores_cuadrilla': trabajadores_cuadrilla,
+        'cuarteles': cuarteles,
+        'total_capachos': total_capachos,
+        'total_kilos': total_kilos,
+        'peso_capacho': Produccion.PESO_CAPACHO_KG,
+    })
 
 
 def _parse_hora(valor):
@@ -1298,11 +1446,14 @@ def _calcular_horas(hora_entrada, hora_salida):
 @rol_requerido(roles_permitidos=ROLES_COSECHA_TERRENO)
 def asistencia_jornada(request, jornada_pk, modo='inicio'):
     """Página simplificada de asistencia:
-    - modo='inicio': Toma asistencia de entrada (checkbox presente) y 'Confirmar Inicio' (pasa a INICIADA).
-    - modo='editar': Permite volver a entrar durante la jornada para marcar atrasos o llegadas tardías.
+    - modo='inicio': Asigna planillero, toma asistencia de entrada y 'Confirmar Inicio' (pasa a INICIADA).
+    - modo='editar': Permite volver a entrar durante la jornada para atrasos o cambiar planillero.
     - modo='termino': Registra salida, calcula horas trabajadas automáticamente y 'Confirmar Término' (pasa a TERMINADA).
     """
     jornada = get_object_or_404(Jornada, pk=jornada_pk)
+    if not _usuario_puede_ver_jornada(request.user, jornada):
+        messages.warning(request, 'No tienes permisos para operar esta jornada.')
+        return redirect('lista_jornadas')
     if jornada.estado == 'TERMINADA':
         messages.error(request, 'Esta jornada ya se encuentra terminada y no puede modificarse.')
         return redirect('detalle_jornada', pk=jornada_pk)
@@ -1311,11 +1462,19 @@ def asistencia_jornada(request, jornada_pk, modo='inicio'):
         return redirect('editar_jornada_asistencia', jornada_pk=jornada_pk)
 
     trabajadores = jornada.cuadrilla.trabajadores.all().order_by('first_name', 'last_name')
+    planilleros = Usuario.objects.filter(rol='EMPLEADO_CAMPO', is_active=True).order_by('first_name', 'last_name')
 
     # Ajuste de -1 hora para coincidir exactamente con horario chileno (UTC-4)
     hora_actual_str = (timezone.localtime() - timedelta(hours=1)).strftime('%H:%M')
 
     if request.method == 'POST':
+        if modo in ('inicio', 'editar') and 'planillero_id' in request.POST:
+            planillero_raw = request.POST.get('planillero_id', '').strip()
+            if planillero_raw.isdigit():
+                jornada.planillero = planilleros.filter(pk=int(planillero_raw)).first()
+            else:
+                jornada.planillero = None
+
         for t in trabajadores:
             esta_presente = request.POST.get(f'presente_{t.id}') == '1'
             estado = 'PRESENTE' if esta_presente else 'AUSENTE'
@@ -1354,9 +1513,12 @@ def asistencia_jornada(request, jornada_pk, modo='inicio'):
 
         if modo == 'inicio':
             jornada.estado = 'INICIADA'
-            jornada.save(update_fields=['estado'])
-            messages.success(request, f'Inicio de jornada ({jornada.fecha}) confirmado con asistencia de entrada.')
+            jornada.iniciada_por = request.user
+            jornada.save(update_fields=['estado', 'iniciada_por', 'planillero'])
+            extra_plan = f' · Planillero: {jornada.planillero.get_full_name() or jornada.planillero.rut}' if jornada.planillero else ''
+            messages.success(request, f'Inicio de jornada ({jornada.fecha}) confirmado con asistencia de entrada.{extra_plan}')
         elif modo == 'editar':
+            jornada.save(update_fields=['planillero'])
             messages.success(request, f'Asistencia y atrasos actualizados para la jornada ({jornada.fecha}).')
         else:
             jornada.estado = 'TERMINADA'
@@ -1398,6 +1560,7 @@ def asistencia_jornada(request, jornada_pk, modo='inicio'):
         'modo': modo,
         'hora_actual': hora_actual_str,
         'trabajadores_ctx': contexto_trabajadores,
+        'planilleros': planilleros,
     })
 
 
@@ -1405,6 +1568,9 @@ def asistencia_jornada(request, jornada_pk, modo='inicio'):
 @rol_requerido(roles_permitidos=ROLES_COSECHA_TERRENO)
 def registrar_asistencia(request, jornada_pk):
     jornada = get_object_or_404(Jornada, pk=jornada_pk)
+    if not _usuario_puede_ver_jornada(request.user, jornada):
+        messages.warning(request, 'No tienes permisos para operar esta jornada.')
+        return redirect('lista_jornadas')
     if jornada.estado == 'PENDIENTE':
         return redirect('iniciar_jornada_asistencia', jornada_pk=jornada_pk)
     if jornada.estado == 'INICIADA':
@@ -1417,6 +1583,9 @@ def registrar_asistencia(request, jornada_pk):
 def validar_jornada(request, pk):
     """Redirige al flujo de asistencia de inicio o término según el estado de la jornada."""
     jornada = get_object_or_404(Jornada, pk=pk)
+    if not _usuario_puede_ver_jornada(request.user, jornada):
+        messages.warning(request, 'No tienes permisos para operar esta jornada.')
+        return redirect('lista_jornadas')
     if jornada.estado == 'PENDIENTE':
         return redirect('iniciar_jornada_asistencia', jornada_pk=pk)
     elif jornada.estado == 'INICIADA':
@@ -1428,6 +1597,9 @@ def validar_jornada(request, pk):
 @rol_requerido(roles_permitidos=ROLES_COSECHA_TERRENO)
 def registrar_produccion(request, jornada_pk):
     jornada = get_object_or_404(Jornada, pk=jornada_pk)
+    if not _usuario_puede_ver_jornada(request.user, jornada):
+        messages.warning(request, 'No tienes permisos para operar esta jornada.')
+        return redirect('lista_jornadas')
     if jornada.estado == 'TERMINADA':
         messages.error(request, 'No se puede modificar una jornada terminada.')
         return redirect('detalle_jornada', pk=jornada_pk)
@@ -1482,6 +1654,9 @@ def asignar_labor(request, jornada_pk):
 @rol_requerido(roles_permitidos=ROLES_COSECHA_TERRENO)
 def registrar_calidad(request, jornada_pk):
     jornada = get_object_or_404(Jornada, pk=jornada_pk)
+    if not _usuario_puede_ver_jornada(request.user, jornada):
+        messages.warning(request, 'No tienes permisos para operar esta jornada.')
+        return redirect('lista_jornadas')
     if jornada.estado == 'TERMINADA':
         messages.error(request, 'No se puede modificar una jornada terminada.')
         return redirect('detalle_jornada', pk=jornada_pk)
@@ -1507,6 +1682,9 @@ def registrar_calidad(request, jornada_pk):
 @rol_requerido(roles_permitidos=ROLES_COSECHA_TERRENO)
 def agregar_observacion(request, jornada_pk):
     jornada = get_object_or_404(Jornada, pk=jornada_pk)
+    if not _usuario_puede_ver_jornada(request.user, jornada):
+        messages.warning(request, 'No tienes permisos para operar esta jornada.')
+        return redirect('lista_jornadas')
     if jornada.estado == 'TERMINADA':
         messages.error(request, 'No se pueden agregar observaciones a una jornada terminada.')
         return redirect('detalle_jornada', pk=jornada_pk)
@@ -1531,6 +1709,9 @@ def agregar_observacion(request, jornada_pk):
 @rol_requerido(roles_permitidos=ROLES_COSECHA_TERRENO)
 def eliminar_observacion(request, pk):
     obs = get_object_or_404(Observacion, pk=pk)
+    if not _usuario_puede_ver_jornada(request.user, obs.jornada):
+        messages.warning(request, 'No tienes permisos para operar esta jornada.')
+        return redirect('lista_jornadas')
     jornada_pk = obs.jornada.pk
     if request.method == 'POST' and obs.jornada.estado != 'TERMINADA':
         obs.delete()
@@ -1539,13 +1720,13 @@ def eliminar_observacion(request, pk):
 
 
 # =====================================================================
-# PANEL EMPLEADO DE CAMPO (SUS TAREAS ASIGNADAS)
+# PANEL EMPLEADO DE CAMPO (SUS TAREAS ASIGNADAS Y JORNADAS DE PLANILLERO)
 # =====================================================================
 
 @login_required
 @rol_requerido(roles_permitidos=['EMPLEADO_CAMPO', 'JEFE_CAMPO', 'GERENTE_CAMPO', 'ADMIN'])
 def panel_empleado_campo(request):
-    """Muestra al EmpleadoCampo sus labores activas pendientes con botón para marcarlas como terminadas."""
+    """Muestra al EmpleadoCampo sus labores activas pendientes y las jornadas donde es Planillero."""
     labores_directas = AsignacionEmpleadoLabor.objects.filter(
         empleado=request.user, completada=False
     ).select_related('labor', 'cuartel', 'cuartel__huerto', 'cuartel__huerto__predio')
@@ -1553,6 +1734,10 @@ def panel_empleado_campo(request):
     mis_completadas_count = AsignacionEmpleadoLabor.objects.filter(
         empleado=request.user, completada=True
     ).count()
+
+    jornadas_planillero = Jornada.objects.filter(
+        planillero=request.user
+    ).select_related('cuadrilla', 'cuartel', 'temporada').order_by('-fecha', '-id')[:10]
 
     labores_jornada = AsignacionLabor.objects.filter(
         trabajador=request.user
@@ -1564,6 +1749,7 @@ def panel_empleado_campo(request):
     return render(request, 'core/panel_empleado_campo.html', {
         'labores_directas': labores_directas,
         'mis_completadas_count': mis_completadas_count,
+        'jornadas_planillero': jornadas_planillero,
         'labores_jornada': labores_jornada,
         'temporada_activa': temporada_activa,
         'mi_contrato': mi_contrato,

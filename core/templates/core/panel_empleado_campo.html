@@ -73,6 +73,45 @@
     {% endfor %}
 </div>
 
+{% if jornadas_planillero %}
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h3 class="card-title mb-0"><i class="ti ti-qrcode me-1"></i> Mis Jornadas Asignadas como Planillero</h3>
+        <span class="badge badge-lt-blue">{{ jornadas_planillero|length }} jornada(s)</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Cuadrilla</th>
+                    <th>Cuartel</th>
+                    <th>Estado</th>
+                    <th class="text-end">Acción</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for j in jornadas_planillero %}
+            <tr>
+                <td class="fw-medium">{{ j.fecha }}</td>
+                <td>{{ j.cuadrilla.nombre }}</td>
+                <td class="text-muted">{{ j.cuartel.nombre|default:"—" }}</td>
+                <td>
+                    {% if j.estado == 'INICIADA' %}<span class="badge badge-lt-green">Iniciada (Activa en Escáner)</span>
+                    {% elif j.estado == 'PENDIENTE' %}<span class="badge badge-lt-yellow">Por iniciar</span>
+                    {% else %}<span class="badge badge-lt-gray">Terminada</span>{% endif %}
+                </td>
+                <td class="text-end">
+                    <a href="{% url 'detalle_jornada' j.pk %}" class="btn btn-white btn-sm">Ver Detalle</a>
+                </td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
 {% if labores_jornada %}
 <div class="card">
     <div class="card-header"><h3 class="card-title">Tareas Recientes en Jornadas</h3></div>
